@@ -767,9 +767,10 @@ func Test_HarnessAPIKey_anAirtableToken(t *testing.T) {
 // Test_HarnessAPIKey_holdsAKeyTheInputCutShort states, with a literal number,
 // what the second return of Find settles on the shapes
 // builtin_harness_api_key.go's rationale on settling names: a piece of a prefix
-// standing at the end of the input, a candidate the end of the input cut short,
-// a secret whose run the end of the input may still lengthen, and a whole match
-// with nothing left unsettled behind it.
+// standing at the end of the input, a candidate the end of the input cut short
+// while what is written of it could still be a key, a secret whose run the end
+// of the input may still lengthen, and a whole match with nothing left
+// unsettled behind it.
 func Test_HarnessAPIKey_holdsAKeyTheInputCutShort(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -804,11 +805,36 @@ func Test_HarnessAPIKey_holdsAKeyTheInputCutShort(t *testing.T) {
 		{
 			// The same, with a candidate that had already failed: the first
 			// character of its account identifier is a plus sign, so no text
-			// carrying on from here could have made it a key. The scan settles
-			// where the candidate opened all the same, which is the decision
-			// builtin_scan.go argues.
+			// carrying on from here could have made it a key, and the whole of
+			// the input is settled. The two below fail the same way at the
+			// other places what is written of the identifiers can: a separator
+			// missing from behind the account identifier, and a character the
+			// token identifier is not written with.
 			name:   "identifiers the input cuts short, already carrying a character no part holds",
 			src:    "pat.+123456789abcdefghijkl.0123456789abc",
+			retain: len("pat.+123456789abcdefghijkl.0123456789abc"),
+		},
+		{
+			name:   "identifiers the input cuts short, with no separator behind the account identifier",
+			src:    "sat.0123456789abcdefghijkl-0123",
+			retain: len("sat.0123456789abcdefghijkl-0123"),
+		},
+		{
+			name:   "identifiers the input cuts short, with a character no token identifier holds",
+			src:    "pat.0123456789abcdefghijkl.0123-",
+			retain: len("pat.0123456789abcdefghijkl.0123-"),
+		},
+		{
+			// An account identifier is written in base64url, so the hyphen and
+			// the underscore that end a token identifier are no reason to let
+			// this one go.
+			name:   "an account identifier the input cuts short, carrying the characters base64url adds",
+			src:    "pat.0123456789-_",
+			retain: 0,
+		},
+		{
+			name:   "identifiers whole and a secret not yet begun",
+			src:    "pat.0123456789abcdefghijkl.0123456789abcdefghijklmn.",
 			retain: 0,
 		},
 		{

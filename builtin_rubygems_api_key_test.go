@@ -163,10 +163,9 @@ func Test_RubyGemsAPIKey_noMatch(t *testing.T) {
 		{
 			// The key of the credentials file a key is stored in, which is the
 			// one snake_case name anybody writes with this prefix. What turns
-			// it away is the length: the prefix is there, but the input ends
-			// long before a body could, so the scan takes the branch a
-			// candidate the end cut short takes and never reads the alphabet
-			// at all.
+			// it away is the alphabet: the prefix is there, but the p of api is
+			// no character a body is written with, and the scan reads that
+			// whether or not the input runs on long enough to hold a body.
 			name: "the credentials file key that names one",
 			src:  ":rubygems_api_key: something",
 		},
@@ -532,7 +531,7 @@ func Test_RubyGemsAPIKey_theShortExampleTheGuidePrints(t *testing.T) {
 // Test_RubyGemsAPIKey_retain holds the second return of Find to a literal
 // offset, on the two shapes builtin_scan.go names: a piece of the prefix
 // standing at the end of the input, and a candidate the end of the input cut
-// short of the count.
+// short of the count while what is written of it could still be a key.
 func Test_RubyGemsAPIKey_retain(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -555,6 +554,29 @@ func Test_RubyGemsAPIKey_retain(t *testing.T) {
 			name:       "a candidate the end of the input cut short of the count",
 			src:        "rubygems_0123456789abcdef01234",
 			wantRetain: 0,
+		},
+		{
+			// What is written of these already carries a character no body is
+			// written with, so no text carrying on from here makes either of
+			// them a key and nothing is held back. The first is the key of the
+			// credentials file a key is stored in, which a stream reading a
+			// configuration line by line would otherwise hold until the next
+			// line arrived.
+			name:       "the credentials file key that names one",
+			src:        ":rubygems_api_key: something",
+			wantRetain: len(":rubygems_api_key: something"),
+		},
+		{
+			name:       "a candidate the end of the input cut short, with an uppercase character in it",
+			src:        "rubygems_0123A",
+			wantRetain: len("rubygems_0123A"),
+		},
+		{
+			// The candidate cut short by the end of the input, held back from
+			// its own start rather than from the prose in front of it.
+			name:       "a candidate cut short held from its own start rather than further back",
+			src:        "RUBYGEMS_API_KEY=rubygems_0123",
+			wantRetain: 17,
 		},
 	}
 
@@ -641,26 +663,35 @@ func Test_isRubyGemsAPIKeyBodyByte(t *testing.T) {
 	}
 }
 
-func Test_isRubyGemsAPIKeyBody(t *testing.T) {
+func Test_rubyGemsAPIKeyBodyEnd(t *testing.T) {
 	// The count and the character class together, stated over every byte rather
-	// than by example.
+	// than by example, and over a body the end of the input cut short as well as
+	// a whole one.
 	body := strings.Repeat("a", rubyGemsAPIKeyBodyChars)
 
-	if !isRubyGemsAPIKeyBody(body) {
-		t.Errorf("isRubyGemsAPIKeyBody(%q) = false, want a body of %d characters to be one", body, rubyGemsAPIKeyBodyChars)
+	if end, ok, cut := rubyGemsAPIKeyBodyEnd(body, 0); !ok || cut || end != len(body) {
+		t.Errorf("rubyGemsAPIKeyBodyEnd(%q, 0) = %d, %v, %v, want a body of %d characters to be one", body, end, ok, cut, rubyGemsAPIKeyBodyChars)
 	}
-	for _, s := range []string{body[:len(body)-1], body + "a"} {
-		if isRubyGemsAPIKeyBody(s) {
-			t.Errorf("isRubyGemsAPIKeyBody(%q) = true, want only %d characters to be a body", s, rubyGemsAPIKeyBodyChars)
-		}
+	if end, ok, cut := rubyGemsAPIKeyBodyEnd(body+"a", 0); !ok || cut || end != len(body) {
+		t.Errorf("rubyGemsAPIKeyBodyEnd(%q, 0) = %d, %v, %v, want the body to end at %d with the rest left unread", body+"a", end, ok, cut, len(body))
+	}
+	if _, ok, cut := rubyGemsAPIKeyBodyEnd(body[:len(body)-1], 0); ok || !cut {
+		t.Errorf("rubyGemsAPIKeyBodyEnd(%q, 0) = %v, %v, want a body one character short to be cut short", body[:len(body)-1], ok, cut)
 	}
 
 	for i := range rubyGemsAPIKeyBodyChars {
 		for c := range 256 {
 			b := byte(c)
+			want := isRubyGemsAPIKeyBodyByte(b)
 			src := body[:i] + string([]byte{b}) + body[i+1:]
-			if got, want := isRubyGemsAPIKeyBody(src), isRubyGemsAPIKeyBodyByte(b); got != want {
-				t.Errorf("isRubyGemsAPIKeyBody(%q) = %v with %q at %d, want %v", src, got, b, i, want)
+			if _, got, _ := rubyGemsAPIKeyBodyEnd(src, 0); got != want {
+				t.Errorf("rubyGemsAPIKeyBodyEnd(%q, 0) = %v with %q at %d, want %v", src, got, b, i, want)
+			}
+			if i+1 == len(body) {
+				continue
+			}
+			if _, _, cut := rubyGemsAPIKeyBodyEnd(src[:i+1], 0); cut != want {
+				t.Errorf("rubyGemsAPIKeyBodyEnd(%q, 0) reports cut short %v with %q at %d, want %v", src[:i+1], cut, b, i, want)
 			}
 		}
 	}

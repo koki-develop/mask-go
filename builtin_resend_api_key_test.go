@@ -493,7 +493,7 @@ func Test_ResendAPIKey_theShapesWrittenByAccident(t *testing.T) {
 // Test_ResendAPIKey_retain holds the second return of Find to a literal
 // offset, on the two shapes builtin_scan.go names: a piece of the prefix
 // standing at the end of the input, and a candidate the end of the input cut
-// short of the count.
+// short of the count while what is written of it could still be a key.
 func Test_ResendAPIKey_retain(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -515,6 +515,32 @@ func Test_ResendAPIKey_retain(t *testing.T) {
 			name:       "a candidate the end of the input cut short of the count",
 			src:        "re_01234567_0123456789",
 			wantRetain: 0,
+		},
+		{
+			// What is written of these already rules each of them out — a
+			// character no segment carries, a separator missing from where it
+			// must stand — so no text carrying on from here makes any of them a
+			// key and nothing is held back.
+			name:       "a first segment the end of the input cut short, with a character no segment may carry in it",
+			src:        "re_0123-",
+			wantRetain: len("re_0123-"),
+		},
+		{
+			name:       "a first segment with no separator behind it, cut short",
+			src:        "re_012345678",
+			wantRetain: len("re_012345678"),
+		},
+		{
+			name:       "a second segment the end of the input cut short, with a character no segment may carry in it",
+			src:        "re_01234567_0123_",
+			wantRetain: len("re_01234567_0123_"),
+		},
+		{
+			// The candidate cut short by the end of the input, held back from
+			// its own start rather than from the prose in front of it.
+			name:       "a candidate cut short held from its own start rather than further back",
+			src:        "RESEND_API_KEY=re_0123",
+			wantRetain: 15,
 		},
 	}
 

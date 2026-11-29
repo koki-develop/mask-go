@@ -501,11 +501,11 @@ func Test_AirtablePersonalAccessToken_aPrefixInsideAnIdentifier(t *testing.T) {
 // Test_AirtablePersonalAccessToken_settlesWhatTheInputCutShort holds Find's
 // second return to the offset in front of which nothing further back can
 // still become a token, which is either a piece of the prefix standing at the
-// end of the input or a candidate the end of the input cut short. What every
-// built-in owes about that offset over generated text and over the samples is
-// driven in builtins_test.go and fuzz_test.go; what is written out here is
-// which inputs of this pattern's own shape hold anything back, since nothing
-// else names them.
+// end of the input or a candidate the end of the input cut short while what is
+// written of it could still be a token. What every built-in owes about that
+// offset over generated text and over the samples is driven in builtins_test.go
+// and fuzz_test.go; what is written out here is which inputs of this pattern's
+// own shape hold anything back, since nothing else names them.
 func Test_AirtablePersonalAccessToken_settlesWhatTheInputCutShort(t *testing.T) {
 	const token = "pat0123456789abcd.0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
@@ -530,6 +530,25 @@ func Test_AirtablePersonalAccessToken_settlesWhatTheInputCutShort(t *testing.T) 
 			name: "a secret the end of the input cut short",
 			src:  "pat0123456789abcd.0123456789abcdef",
 			want: 0,
+		},
+		{
+			// What is written of these already rules each of them out — a
+			// character no identifier carries, a separator missing from where it
+			// must stand, a character no secret carries — so no text carrying on
+			// from here makes any of them a token and nothing is held back.
+			name: "an identifier the end of the input cut short, with a character no identifier may carry in it",
+			src:  "pat0123-",
+			want: len("pat0123-"),
+		},
+		{
+			name: "an identifier with no separator behind it, cut short",
+			src:  "pat0123456789abcde",
+			want: len("pat0123456789abcde"),
+		},
+		{
+			name: "a secret the end of the input cut short, with a character no secret may carry in it",
+			src:  "pat0123456789abcd.0123G",
+			want: len("pat0123456789abcd.0123G"),
 		},
 		{
 			// A token reaching the end of the input. Nothing is read behind

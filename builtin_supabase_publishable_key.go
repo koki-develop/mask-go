@@ -118,16 +118,16 @@ var supabasePublishableKey = newBuiltin("supabase-publishable-key", &supabasePub
 			continue
 		}
 
-		body := start + len(supabasePublishableKeyPrefix)
-		end := start + supabasePublishableKeyChars
-		if end > len(src) {
-			// The input ends inside this candidate, so neither the count nor
-			// the character dividing the two parts of the body can be taken
-			// here.
+		end, ok, cut := supabaseKeyBodyEnd(src, start+len(supabasePublishableKeyPrefix))
+		if cut {
+			// The input ends inside this candidate with nothing written yet
+			// that rules it out, so the count, and where the separator has
+			// not arrived the character dividing the two parts of the body,
+			// cannot be taken here.
 			retain = min(retain, start)
 			continue
 		}
-		if isSupabaseKeyBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}

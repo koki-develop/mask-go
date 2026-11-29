@@ -602,7 +602,8 @@ func Test_DynatraceToken_scanIsLinear(t *testing.T) {
 // Test_DynatraceToken_holdsATokenTheInputCutShort states, with a literal
 // number, what the second return of Find settles: a piece of an opening
 // standing at the end of the input, a candidate the end of the input cut
-// short, and a whole match with nothing left unsettled behind it.
+// short while what is written of it could still be a token, and a whole match
+// with nothing left unsettled behind it.
 func Test_DynatraceToken_holdsATokenTheInputCutShort(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -627,6 +628,31 @@ func Test_DynatraceToken_holdsATokenTheInputCutShort(t *testing.T) {
 			name:   "a secret the input cuts short of the count",
 			src:    "dt0c01.0123456789ABCDEF01234567.0123456789ABCDEF01234",
 			retain: 0,
+		},
+		{
+			name:   "an opening alone at the end of the input",
+			src:    "dt0c01.",
+			retain: 0,
+		},
+		{
+			// What is written of these already rules each of them out — a
+			// character no public portion carries, a separator missing from
+			// where it must stand, a character no secret carries — so no text
+			// carrying on from here makes any of them a token and nothing is
+			// held back.
+			name:   "a public portion the input cuts short, with a character no portion may carry in it",
+			src:    "dt0c01.0123abc",
+			retain: len("dt0c01.0123abc"),
+		},
+		{
+			name:   "a public portion with no separator behind it, cut short",
+			src:    "dt0c01.0123456789ABCDEF01234567-",
+			retain: len("dt0c01.0123456789ABCDEF01234567-"),
+		},
+		{
+			name:   "a secret the input cuts short, with a character no portion may carry in it",
+			src:    "dt0c01.0123456789ABCDEF01234567.0123a",
+			retain: len("dt0c01.0123456789ABCDEF01234567.0123a"),
 		},
 		{
 			// A whole token with more text after it, ending in a byte that

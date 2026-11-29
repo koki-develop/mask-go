@@ -174,16 +174,16 @@ var supabaseSecretKey = newBuiltin("supabase-secret-key", &supabaseSecretKeyTail
 			continue
 		}
 
-		body := start + len(supabaseSecretKeyPrefix)
-		end := start + supabaseSecretKeyChars
-		if end > len(src) {
-			// The input ends inside this candidate, so neither the count nor
-			// the character dividing the two parts of the body can be taken
-			// here.
+		end, ok, cut := supabaseKeyBodyEnd(src, start+len(supabaseSecretKeyPrefix))
+		if cut {
+			// The input ends inside this candidate with nothing written yet
+			// that rules it out, so the count, and where the separator has
+			// not arrived the character dividing the two parts of the body,
+			// cannot be taken here.
 			retain = min(retain, start)
 			continue
 		}
-		if isSupabaseKeyBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -242,9 +242,11 @@ const (
 	supabaseSecretKeyChars = len(supabaseSecretKeyPrefix) + supabaseSecretKeyBodyChars
 )
 
-// isSupabaseKeyBody reports whether s is everything behind the prefix of a key
-// of either kind: supabaseSecretKeyRandomChars characters of base64url, the
-// separator, and supabaseSecretKeyChecksumChars characters of base64url.
+// supabaseKeyBodyEnd returns where everything behind the prefix of a key of
+// either kind standing at i in src ends, whether it stands there at all, and
+// whether the end of the input is what answered that. That is
+// supabaseSecretKeyRandomChars characters of base64url, the separator, and
+// supabaseSecretKeyChecksumChars characters of base64url.
 //
 // It is named for the vendor rather than for either kind because the generator
 // writes one body and is told only which prefix to put in front of it. Both
@@ -252,23 +254,34 @@ const (
 // states is one vendor's format rather than something a third pattern could
 // come to need.
 //
-// It is handed the count as well as the characters so that the two are checked
-// in one place rather than left to the caller to have cut correctly.
+// The count is kept here as well as the characters so that the two are checked
+// in one place rather than left to the caller to have cut correctly, and so
+// that a body the end of the input cut short is read by the same tests as a
+// whole one, as far as it is written: the end of the input answers only where
+// nothing written already has.
 //
-// The separator is tested for where it stands and then walked over with the
-// rest, rather than the two parts being walked either side of it. base64url
-// holds the underscore, so the second reading of that one character can only
-// agree with the first, and one loop is the smaller thing to be right about.
-func isSupabaseKeyBody(s string) bool {
-	if len(s) != supabaseSecretKeyBodyChars || s[supabaseSecretKeyRandomChars] != supabaseSecretKeySeparator {
-		return false
+// The separator is tested for where it stands, where it is written yet, and
+// then walked over with the rest, rather than the two parts being walked
+// either side of it. base64url holds the underscore, so the second reading of
+// that one character can only agree with the first, and one loop is the
+// smaller thing to be right about.
+func supabaseKeyBodyEnd(src string, i int) (int, bool, bool) {
+	s := src[i:]
+	if len(s) > supabaseSecretKeyBodyChars {
+		s = s[:supabaseSecretKeyBodyChars]
 	}
-	for i := range len(s) {
-		if !isBase64URLByte(s[i]) {
-			return false
+	if len(s) > supabaseSecretKeyRandomChars && s[supabaseSecretKeyRandomChars] != supabaseSecretKeySeparator {
+		return 0, false, false
+	}
+	for j := range len(s) {
+		if !isBase64URLByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if len(s) < supabaseSecretKeyBodyChars {
+		return 0, false, true
+	}
+	return i + supabaseSecretKeyBodyChars, true, false
 }
 
 // supabaseSecretKeyTail is what the scan settles the tail of its input by.

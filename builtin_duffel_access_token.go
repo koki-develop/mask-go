@@ -246,15 +246,15 @@ var duffelAccessToken = newBuiltin("duffel-access-token", &duffelAccessTokenTail
 			continue
 		}
 
-		body := start + duffelAccessTokenPrefixChars
-		end := start + duffelAccessTokenChars
-		if end > len(src) {
-			// The input ends inside the body, and the count is the whole of
-			// what tells a token from any other run written behind the prefix.
+		end, ok, cut := duffelAccessTokenBodyEnd(src, start+duffelAccessTokenPrefixChars)
+		if cut {
+			// The input ends inside the body with every character written so
+			// far one a body is written in, and the count is the whole of what
+			// tells a token from any other run written behind the prefix.
 			retain = min(retain, start)
 			continue
 		}
-		if isDuffelAccessTokenBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -323,23 +323,28 @@ func opensDuffelAccessTokenMode(s string) bool {
 	return slices.Contains(duffelAccessTokenModes, s[:duffelAccessTokenModeChars])
 }
 
-// isDuffelAccessTokenBody reports whether s is the body of a token: exactly
-// duffelAccessTokenBodyChars characters, all of them in the alphabet a body is
-// written in.
+// duffelAccessTokenBodyEnd returns where the body of a token standing at i in
+// src ends, whether one stands there at all, and whether the end of the input
+// is what answered that. A body is exactly duffelAccessTokenBodyChars
+// characters, all of them in the alphabet a body is written in.
 //
-// It is handed the count as well as the characters so that the two are checked
+// The count is kept here as well as the characters so that the two are checked
 // in one place rather than the count being left to the caller to have cut
-// correctly.
-func isDuffelAccessTokenBody(s string) bool {
-	if len(s) != duffelAccessTokenBodyChars {
-		return false
-	}
-	for i := range len(s) {
-		if !isBase64URLByte(s[i]) {
-			return false
+// correctly, and so that a body the end of the input cut short is read over the
+// same alphabet as a whole one: the end of the input answers only where no
+// character written already has.
+func duffelAccessTokenBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + duffelAccessTokenBodyChars
+	s := src[i:min(end, len(src))]
+	for j := range len(s) {
+		if !isBase64URLByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // duffelAccessTokenPrefixes is what a candidate opens with, one entry a mode.

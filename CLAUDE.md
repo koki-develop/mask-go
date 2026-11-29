@@ -170,11 +170,11 @@ Tools are pinned in `mise.toml`. `mise bootstrap` installs the git hooks.
   much as it must. A scan pinned by text that will never become a value holds a
   stream open until the limit, and what a stream holds at the limit is redacted
   — so settling too little turns a log into asterisks. What a scan may hold on
-  to is the candidate the end of the input cut short, and `builtin_scan.go`
-  argues why it gives up on such a candidate rather than reading what is written
-  of it. The two tests divide that between them: the first follows every prefix
-  with prose, so its inputs end inside no candidate, and the second ends the
-  input inside one.
+  to is the candidate the end of the input cut short while what is written of
+  it could still open a value, which `builtin_scan.go` argues. The two tests
+  divide that between them: the first follows every prefix with ordinary
+  lines, so its inputs end inside no candidate, and the second ends the input
+  inside one.
 
 ## Style
 

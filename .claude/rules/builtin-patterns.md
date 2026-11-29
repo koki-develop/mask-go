@@ -288,7 +288,9 @@ itself, because no value built that way reaches them:
 - A character the body excludes, at the ends of a body and not only inside it.
 - The offset `Find` settles at. A table written `got, _ :=` throughout leaves
   that to the shared properties, which cannot state it for a candidate of this
-  pattern's own shape.
+  pattern's own shape. That includes a candidate the end of the input cut
+  short, both one whose written part could still open a value and one whose
+  written part already rules it out, in each form the pattern is written in.
 
 Adjacency is not one of them: `builtinInputs` (`builtins_test.go`) already
 drives every sample with a byte of a fixed set either side of it.
@@ -395,20 +397,21 @@ asks the walk that already reads that opening rather than a second grammar free
 to disagree with it. The other is the scan's own either way, and what it reports
 there is the candidate's start.
 
-- **Report the candidate, do not read what is written of it.** A scan that
-  worked out that a truncated candidate could never have become a value would
-  release a few more bytes at the end of a write, and it would cost a second
-  grammar — the grammar of the halves — kept beside the first and free to
-  disagree with it. Settling too little costs a stream the text it holds on to;
-  settling too much releases a credential before it was found.
+- **Read what is written of a cut candidate, with the walk that reads a whole
+  one.** A candidate the end of the input cut short is held while what is
+  written of it could still open a value, and walked past once something written
+  rules that out — a byte the body may not hold, a separator missing where it
+  must stand — in every form the pattern is written in. Holding a candidate the
+  text has already ruled out holds a stream on a line that can never become a
+  value, and past the limit a caller sets turns what follows into asterisks;
+  `builtin_scan.go` says why that is more than a few bytes late.
 
-  The second grammar is what this rules out, and a scan may read a truncated
-  candidate where the reading is the first grammar and nothing else: the same
-  walk, over the same alphabet, against the same count, ruling the candidate out
-  for every text carrying on from it rather than for the one in hand. A run
-  already wider than a value is the shape that qualifies. Wanting the bytes back
-  is not reason enough on its own — a scan reading a candidate here says in its
-  own file what it would otherwise hold on to, and how much.
+  The reading is the first grammar and nothing else: the walk that decides a
+  whole candidate reports whether the end of the input is where it stopped,
+  over the same alphabet and against the same count, rather than a second
+  grammar of the halves kept beside it and free to disagree. Settling too much
+  releases a credential before it was found, so a written part the walk cannot
+  rule out for every text carrying on from it is held.
 - **A helper that says no owes the reason where the reason is the input.** A
   walk that stopped because the text said so is settled; a walk that stopped
   because the input ran out is not, and only the walk can tell them apart. The

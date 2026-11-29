@@ -462,9 +462,10 @@ func Test_hcpTerraformAPITokenTailStart(t *testing.T) {
 	// The two halves of the opening are cut in two different ways — a run that
 	// a separator has not arrived behind yet, and a separator the end came in
 	// the middle of — and what each of them holds back is where the token it
-	// would belong to began. Test_builtins_retainSettles drives the whole
-	// answer over cut samples; what is written out here is the width the scan
-	// steps back, which is the thing that could be wrong.
+	// would belong to began, while what is written in front of a separator
+	// piece could still be its identifier. Test_builtins_retainSettles drives
+	// the whole answer over cut samples; what is written out here is the width
+	// the scan steps back, which is the thing that could be wrong.
 	tests := []struct {
 		name string
 		src  string
@@ -511,15 +512,44 @@ func Test_hcpTerraformAPITokenTailStart(t *testing.T) {
 			// An identifier's width is all the scan steps back from a piece of
 			// the separator, so text further in front of it is settled.
 			name: "a piece of the separator behind a longer line",
-			src:  "a line of prose, and nothing else at all.atlasv1",
-			want: 26,
+			src:  "a line of prose, and nothing else 0123456789abcd.atlasv1",
+			want: 34,
 		},
 		{
-			// The window begins inside what an identifier would have to be, so
-			// there is nothing in front of the piece to give back.
+			// The fourteen characters in front of the piece carry spaces, which
+			// no identifier is written with, so no separator arriving makes a
+			// token of them and they are settled. What is held is the run of
+			// letters and digits at the very end, which a separator arriving
+			// behind it could still make an identifier of.
+			name: "a piece of the separator behind prose no identifier is written in",
+			src:  "a line of prose, and nothing else at all.atlasv1",
+			want: 41,
+		},
+		{
+			name: "the first character of the separator behind a character no identifier holds",
+			src:  "token=0123456789abc-.",
+			want: len("token=0123456789abc-."),
+		},
+		{
+			// The window begins inside what an identifier would have to be. A
+			// stream wrote out what stood in front of it already, so no token
+			// can be found behind this separator and only the run behind it,
+			// which could still open an identifier, is held.
 			name: "a piece of the separator with no room for an identifier",
 			src:  "0123.atl",
-			want: 0,
+			want: len("0123."),
+		},
+		{
+			name: "the first character of the separator with no room for an identifier",
+			src:  "Done.",
+			want: len("Done."),
+		},
+		{
+			// The same, with what the window holds of the identifier already
+			// carrying a space, so nothing in front of the piece could be one.
+			name: "a piece of the separator with no room for an identifier, inside a line",
+			src:  "a 3.atl",
+			want: len("a 3."),
 		},
 	}
 
@@ -527,6 +557,66 @@ func Test_hcpTerraformAPITokenTailStart(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := hcpTerraformAPITokenTailStart(tt.src); got != tt.want {
 				t.Errorf("hcpTerraformAPITokenTailStart(%q) = %d, want %d", tt.src, got, tt.want)
+			}
+		})
+	}
+}
+
+// Test_HCPTerraformAPIToken_settlesWhatTheInputCutShort holds Find's second
+// return to the offset in front of which nothing further back can still become
+// a token, which is either a piece of what a candidate opens with standing at
+// the end of the input or a candidate the end of the input cut short while what
+// is written of it could still be a token. What every built-in owes about that
+// offset over generated text and over the samples is driven in builtins_test.go
+// and fuzz_test.go; what is written out here is which inputs of this pattern's
+// own shape hold anything back, since nothing else names them.
+func Test_HCPTerraformAPIToken_settlesWhatTheInputCutShort(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want int
+	}{
+		{
+			name: "a secret the input cuts short of the count",
+			src:  "token=0123456789abcd.atlasv1.0123456789abcdef",
+			want: len("token="),
+		},
+		{
+			name: "a whole separator with no secret behind it yet",
+			src:  "token=0123456789abcd.atlasv1.",
+			want: len("token="),
+		},
+		{
+			// What is written of the secret already carries a character no
+			// portion is written with, so no text carrying on from here makes
+			// this a token and nothing is held back.
+			name: "a secret the input cuts short, with a character no secret may carry in it",
+			src:  "token=0123456789abcd.atlasv1.0123-",
+			want: len("token=0123456789abcd.atlasv1.0123-"),
+		},
+		{
+			name: "a separator with a space behind it",
+			src:  "token=0123456789abcd.atlasv1. and the rest\n",
+			want: len("token=0123456789abcd.atlasv1. and the rest\n"),
+		},
+		{
+			// A whole separator in front of which no identifier stands opens no
+			// candidate, so the secret behind it is never read and the run at
+			// the end is held only as far as an identifier could reach.
+			name: "a secret cut short behind a separator no identifier stands in front of",
+			src:  "a sentence.atlasv1.0123",
+			want: len("a sentence.atlasv1."),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spans, retain := HCPTerraformAPIToken().Find(tt.src)
+			if spans != nil {
+				t.Fatalf("Find(%q) = %v, want no span", tt.src, spans)
+			}
+			if retain != tt.want {
+				t.Errorf("Find(%q) settled from %d, want %d", tt.src, retain, tt.want)
 			}
 		})
 	}

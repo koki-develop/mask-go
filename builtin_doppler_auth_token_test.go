@@ -631,6 +631,117 @@ func Test_DopplerAuthToken_holdsATokenTheInputCutShort(t *testing.T) {
 	}
 }
 
+// Test_DopplerAuthToken_settlesWhatTheInputCutShort holds Find's second return
+// to the offset in front of which nothing further back can still become a
+// token, which is either a piece of a prefix standing at the end of the input
+// or a candidate the end of the input cut short while what is written of it
+// could still be a token. What every built-in owes about that offset over
+// generated text and over the samples is driven in builtins_test.go and
+// fuzz_test.go; what is written out here is which inputs of this pattern's own
+// shape hold anything back, since nothing else names them.
+func Test_DopplerAuthToken_settlesWhatTheInputCutShort(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want int
+	}{
+		{
+			name: "the opening alone",
+			src:  "dp.",
+			want: 0,
+		},
+		{
+			name: "a kind cut short that still opens two kinds",
+			src:  "dp.s",
+			want: 0,
+		},
+		{
+			name: "a kind cut short one character before its separator",
+			src:  "dp.sai",
+			want: 0,
+		},
+		{
+			name: "the longest kind whole, with no separator behind it yet",
+			src:  "dp.audit",
+			want: 0,
+		},
+		{
+			// What is written of the kind already opens none of the seven, so no
+			// separator arriving behind it makes a prefix and nothing is held
+			// back.
+			name: "a character no kind opens with behind the opening",
+			src:  "dp.0",
+			want: len("dp.0"),
+		},
+		{
+			name: "a kind followed by a character no kind carries, cut short",
+			src:  "dp.pt-",
+			want: len("dp.pt-"),
+		},
+		{
+			name: "a kind with a character written past its end, cut short",
+			src:  "dp.saidx",
+			want: len("dp.saidx"),
+		},
+		{
+			name: "a body the end of the input cut short",
+			src:  "dp.pt.0123456789",
+			want: 0,
+		},
+		{
+			name: "a body cut short with a character no body carries in it",
+			src:  "dp.pt.0123-",
+			want: len("dp.pt.0123-"),
+		},
+		{
+			// A service token reads what stands behind its prefix as a body or
+			// as an environment segment, and text the end of the input cut short
+			// has not chosen between them: these are held while either reading
+			// could still take them, and settled once neither can.
+			name: "a service token cut short that only a body can still read",
+			src:  "dp.st.Dev",
+			want: 0,
+		},
+		{
+			name: "a service token cut short that only a segment can still read",
+			src:  "dp.st.dev-",
+			want: 0,
+		},
+		{
+			name: "a service token cut short that neither a body nor a segment can read",
+			src:  "dp.st.dev-X",
+			want: len("dp.st.dev-X"),
+		},
+		{
+			name: "a body cut short behind a segment",
+			src:  "dp.st.dev.0123",
+			want: 0,
+		},
+		{
+			name: "a body cut short behind a segment, with a character no body carries in it",
+			src:  "dp.st.dev.0123-",
+			want: len("dp.st.dev.0123-"),
+		},
+		{
+			name: "no candidate at all",
+			src:  "there is no credential in this sentence",
+			want: len("there is no credential in this sentence"),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spans, retain := DopplerAuthToken().Find(tt.src)
+			if spans != nil {
+				t.Fatalf("Find(%q) = %v, want no span", tt.src, spans)
+			}
+			if retain != tt.want {
+				t.Errorf("Find(%q) settled from %d, want %d", tt.src, retain, tt.want)
+			}
+		})
+	}
+}
+
 func Test_DopplerAuthToken_settlesARunWiderThanABody(t *testing.T) {
 	// The other side of the same decision, and the reason the cut is settled
 	// where a shorter run is not. A run already at the widest a body may be
@@ -780,6 +891,24 @@ func Test_isDopplerAuthTokenKind(t *testing.T) {
 	for _, s := range []string{"", "xx", "CT", "sai", "saidx", "audi"} {
 		if isDopplerAuthTokenKind(s) {
 			t.Errorf("isDopplerAuthTokenKind(%q) = true, want only the kinds Doppler names", s)
+		}
+	}
+}
+
+func Test_opensDopplerAuthTokenKind(t *testing.T) {
+	// What a kind the end of the input cut short has to be to be held: every
+	// kind opens itself, and so does every piece of one from the front. The
+	// rest are what opens none of them — a character none of the seven starts
+	// with, a piece read from the wrong end, a kind with a character written
+	// past it, and the other case.
+	for _, s := range []string{"", "c", "s", "sa", "sai", "said", "sc", "audi", "audit"} {
+		if !opensDopplerAuthTokenKind(s) {
+			t.Errorf("opensDopplerAuthTokenKind(%q) = false, want true", s)
+		}
+	}
+	for _, s := range []string{"0", "x", "t", "udit", "pt-", "saidx", "auditx", "S", "CT"} {
+		if opensDopplerAuthTokenKind(s) {
+			t.Errorf("opensDopplerAuthTokenKind(%q) = true, want false", s)
 		}
 	}
 }

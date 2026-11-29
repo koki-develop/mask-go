@@ -521,11 +521,13 @@ func Test_DatabricksOAuthClientSecret_settlesAWholeSecret(t *testing.T) {
 	// input is finished and settles as it stands — with one exception the
 	// prefix puts there. A body may close on the character a prefix opens with,
 	// and a d standing last is a piece of a prefix, so what is held back is that
-	// one character rather than the secret in front of it. What every built-in
-	// owes about that offset is driven over the samples and over generated text
-	// in builtins_test.go and fuzz_test.go; what is written out here is which
-	// inputs of this format hold anything back at all, since nothing else names
-	// them.
+	// one character rather than the secret in front of it. A body the end of
+	// the input cut short is held from its prefix while what is written of it
+	// could still be a secret's, and settled once a character written rules
+	// that out. What every built-in owes about that offset is driven over the
+	// samples and over generated text in builtins_test.go and fuzz_test.go;
+	// what is written out here is which inputs of this format hold anything
+	// back at all, since nothing else names them.
 	const secret = "dose0123456789abcdef0123456789abcdef"
 
 	tests := []struct {
@@ -562,6 +564,19 @@ func Test_DatabricksOAuthClientSecret_settlesAWholeSecret(t *testing.T) {
 			name: "a body cut short held from its own start rather than from further back",
 			src:  "DATABRICKS_CLIENT_SECRET=dose0123456789abcdef",
 			want: 25,
+		},
+		{
+			// What is written of the body already carries a character no body
+			// is written with, so no text carrying on from here makes this a
+			// secret and nothing is held back.
+			name: "a body the end of the input cut short, with a character no body may carry in it",
+			src:  "see dose files",
+			want: len("see dose files"),
+		},
+		{
+			name: "a body the end of the input cut short, with an uppercase hexadecimal digit in it",
+			src:  "dose0123456789ABCDEF",
+			want: len("dose0123456789ABCDEF"),
 		},
 	}
 

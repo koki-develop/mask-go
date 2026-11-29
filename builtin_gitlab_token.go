@@ -248,12 +248,13 @@ var gitLabToken = newBuiltin("gitlab-token", &gitLabTokenTail, func(src string) 
 		// reading would take the first characters of a payload for a whole
 		// token and leave the rest of one in the output. A candidate that is
 		// not routable falls through rather than failing here.
-		end, ok, open := gitLabTokenRoutableEnd(src, body, runEnd)
-		if open || runEnd == len(src) {
+		end, ok, cut := gitLabTokenRoutableEnd(src, body, runEnd)
+		if cut || runEnd == len(src) {
 			// Either the payload run reaches the end of the input, so where
 			// the body ends is still open, or the tail behind it is cut short
-			// and what the routable form needs of it has not arrived. Which
-			// form this is decides the whole span, so neither is settled.
+			// with nothing written of it yet that rules out either routable
+			// form. Which form this is decides the whole span, so neither is
+			// settled.
 			retain = min(retain, start)
 		}
 		if ok {
@@ -446,9 +447,9 @@ var gitLabTokenPrefixChars = func() []int {
 }()
 
 // gitLabTokenRoutableEnd returns where the routable token whose payload begins
-// at body in src ends, and whether one is written there. runEnd is where the
-// run of payload characters beginning at body ends, which the scan has already
-// read.
+// at body in src ends, whether one is written there, and whether the end of the
+// input is what answered that. runEnd is where the run of payload characters
+// beginning at body ends, which the scan has already read.
 //
 // A routable token is the payload, a separator, the length and checksum closing
 // it, and — in the form GitLab writes today — a version between the two, itself
@@ -460,10 +461,18 @@ var gitLabTokenPrefixChars = func() []int {
 // It reports whether saying no was the end of the input speaking rather than
 // the text: a tail the input cut short is one more text may complete, where a
 // tail carrying a character no tail is written with is no tail whatever
-// follows. A tail that is both — cut short, and already carrying such a
-// character — is read as cut short. The scan does not read what is written of
-// a candidate the end of the input took the rest of, and builtin_scan.go
-// argues that trade rather than each scan arguing it again.
+// follows. A tail the input cut short is read as far as it is written, by the
+// same tests a whole one is, so a cut tail already carrying such a character
+// is no tail either: builtin_scan.go argues why a scan reads what is written
+// of a candidate the end of the input took the rest of.
+//
+// A tail cut short before the position the version's separator stands at has
+// not yet chosen between the two forms, and it needs no reading of its own to
+// stay open to both: the version and the length each open on two characters of
+// lowercase base36, so what is written of it is read as the length and
+// checksum, and that reading turns away exactly what both forms would. Once
+// that position is written it chooses: a separator there is the version form,
+// and anything else is the other.
 func gitLabTokenRoutableEnd(src string, body, runEnd int) (int, bool, bool) {
 	if runEnd-body < gitLabTokenPayloadChars ||
 		runEnd == len(src) || src[runEnd] != gitLabTokenTailSeparator {
@@ -481,13 +490,13 @@ func gitLabTokenRoutableEnd(src string, body, runEnd int) (int, bool, bool) {
 	}
 
 	end := tail + gitLabTokenTailChars
-	if end > len(src) {
-		return 0, false, true
-	}
-	for i := tail; i < end; i++ {
+	for i, stop := tail, min(end, len(src)); i < stop; i++ {
 		if !isGitLabTokenTailByte(src[i]) {
 			return 0, false, false
 		}
+	}
+	if end > len(src) {
+		return 0, false, true
 	}
 	return end, true, false
 }

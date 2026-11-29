@@ -356,16 +356,42 @@ func Test_HuggingFaceUserAccessToken_theBytesJustOutsideTheAlphabet(t *testing.T
 // whole of the input is settled.
 func Test_HuggingFaceUserAccessToken_holdsATokenTheInputCutShort(t *testing.T) {
 	tests := []struct {
-		name string
-		src  string
+		name   string
+		src    string
+		retain int
 	}{
 		{
-			name: "a body one character short of the count",
-			src:  "hf_0123456789abcdef0123456789abcdef0",
+			name:   "a body one character short of the count",
+			src:    "hf_0123456789abcdef0123456789abcdef0",
+			retain: 0,
 		},
 		{
-			name: "a piece of the prefix",
-			src:  "hf",
+			name:   "a piece of the prefix",
+			src:    "hf",
+			retain: 0,
+		},
+		{
+			name:   "the prefix alone",
+			src:    "hf_",
+			retain: 0,
+		},
+		{
+			// What is written of the body already carries a character no body
+			// is written with, so no text carrying on from here makes this a
+			// token and nothing is held back.
+			name:   "a body the input cuts short, with a character no body may carry in it",
+			src:    "see hf_ tokens",
+			retain: len("see hf_ tokens"),
+		},
+		{
+			name:   "a body the input cuts short, with the character the prefix closes on in it",
+			src:    "hf_0123_",
+			retain: len("hf_0123_"),
+		},
+		{
+			name:   "no candidate at all",
+			src:    "there is no credential in this sentence",
+			retain: len("there is no credential in this sentence"),
 		},
 	}
 
@@ -375,22 +401,11 @@ func Test_HuggingFaceUserAccessToken_holdsATokenTheInputCutShort(t *testing.T) {
 			if spans != nil {
 				t.Fatalf("Find(%q) = %v, want no span", tt.src, spans)
 			}
-			if retain != 0 {
-				t.Errorf("Find(%q) settled from %d, want 0", tt.src, retain)
+			if retain != tt.retain {
+				t.Errorf("Find(%q) settled from %d, want %d", tt.src, retain, tt.retain)
 			}
 		})
 	}
-
-	t.Run("no candidate at all", func(t *testing.T) {
-		src := "there is no credential in this sentence"
-		spans, retain := HuggingFaceUserAccessToken().Find(src)
-		if spans != nil {
-			t.Fatalf("Find(%q) = %v, want no span", src, spans)
-		}
-		if retain != len(src) {
-			t.Errorf("Find(%q) settled from %d, want %d", src, retain, len(src))
-		}
-	})
 }
 
 func Test_HuggingFaceUserAccessToken_scanIsLinear(t *testing.T) {

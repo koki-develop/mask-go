@@ -199,17 +199,17 @@ var langfuseSecretKey = newBuiltin("langfuse-secret-key", &langfuseSecretKeyTail
 			continue
 		}
 
-		body := start + len(langfuseSecretKeyPrefix)
-		end := body + langfuseSecretKeyBodyChars
-		if end > len(src) {
-			// The input ends inside this candidate, so the layout that is the
-			// whole of what tells it from anything else written behind the
-			// prefix cannot be read here. The text from the candidate's start
-			// is held back until the rest of it arrives.
+		end, ok, cut := langfuseSecretKeyBodyEnd(src, start+len(langfuseSecretKeyPrefix))
+		if cut {
+			// The input ends inside this candidate with nothing written yet
+			// that rules it out, so the layout that is the whole of what tells
+			// it from anything else written behind the prefix cannot be read to
+			// its end here. The text from the candidate's start is held back
+			// until the rest of it arrives.
 			retain = min(retain, start)
 			continue
 		}
-		if isLangfuseSecretKeyBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -254,36 +254,44 @@ const (
 // the scan cuts by from disagreeing.
 var langfuseSecretKeyGroups = [...]int{8, 4, 4, 4, 12}
 
-// isLangfuseSecretKeyBody reports whether s is everything behind the prefix of
-// a secret key: a UUID, which is langfuseSecretKeyGroups written in hexadecimal
-// with a separator between each pair of groups.
+// langfuseSecretKeyBodyEnd returns where everything behind the prefix of a
+// secret key standing at i in src ends, whether one stands there at all, and
+// whether the end of the input is what answered that. That is a UUID, which is
+// langfuseSecretKeyGroups written in hexadecimal with a separator between each
+// pair of groups.
 //
 // The groups are walked rather than the positions of the separators listed,
 // because a list of positions is a second statement of the layout that can come
 // to disagree with the count the scan cuts by.
 //
-// It is handed the count as well as the characters so that the two are checked
-// in one place rather than the count left to the caller to have cut correctly.
-func isLangfuseSecretKeyBody(s string) bool {
-	if len(s) != langfuseSecretKeyBodyChars {
-		return false
-	}
-	i := 0
+// The count is kept here as well as the characters so that the two are checked
+// in one place rather than the count left to the caller to have cut correctly,
+// and so that a body the end of the input cut short is read by the same tests
+// as a whole one: the walk goes on past what is written and tests only what is,
+// so a separator missing from where one must stand or a character no group is
+// written in rules a cut body out, and the end of the input answers only where
+// nothing written already has.
+func langfuseSecretKeyBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + langfuseSecretKeyBodyChars
+	stop := min(end, len(src))
 	for g, width := range langfuseSecretKeyGroups {
 		if g > 0 {
-			if s[i] != langfuseSecretKeySeparator {
-				return false
+			if i < stop && src[i] != langfuseSecretKeySeparator {
+				return 0, false, false
 			}
 			i++
 		}
 		for range width {
-			if !isLangfuseSecretKeyByte(s[i]) {
-				return false
+			if i < stop && !isLangfuseSecretKeyByte(src[i]) {
+				return 0, false, false
 			}
 			i++
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // isLangfuseSecretKeyByte reports whether c is a hexadecimal digit, which is

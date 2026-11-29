@@ -178,15 +178,15 @@ var resendAPIKey = newBuiltin("resend-api-key", &resendAPIKeyTail, func(src stri
 			continue
 		}
 
-		body := start + len(resendAPIKeyPrefix)
-		end := start + resendAPIKeyChars
-		if end > len(src) {
-			// The input ends inside the body, and the counts are the whole of
-			// what tells a key from any other run written behind the prefix.
+		end, ok, cut := resendAPIKeyBodyEnd(src, start+len(resendAPIKeyPrefix))
+		if cut {
+			// The input ends inside the body with nothing written yet that
+			// rules it out, and the counts are the whole of what tells a key
+			// from any other run written behind the prefix.
 			retain = min(retain, start)
 			continue
 		}
-		if isResendAPIKeyBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -227,28 +227,34 @@ const (
 	resendAPIKeyChars = len(resendAPIKeyPrefix) + resendAPIKeyIDChars + 1 + resendAPIKeySecretChars
 )
 
-// isResendAPIKeyBody reports whether s is everything behind the prefix of a
-// key: resendAPIKeyIDChars letters and digits, the separator, and
-// resendAPIKeySecretChars letters and digits.
+// resendAPIKeyBodyEnd returns where everything behind the prefix of a key
+// standing at i in src ends, whether it stands there at all, and whether the
+// end of the input is what answered that. That is resendAPIKeyIDChars letters
+// and digits, the separator, and resendAPIKeySecretChars letters and digits.
 //
-// It is handed the counts as well as the characters so that they are checked in
-// one place rather than being left to the caller to have cut correctly.
-func isResendAPIKeyBody(s string) bool {
-	if len(s) != resendAPIKeyIDChars+1+resendAPIKeySecretChars {
-		return false
+// The counts are kept here as well as the characters so that they are checked
+// in one place rather than being left to the caller to have cut correctly, and
+// so that a body the end of the input cut short is read by the same tests as a
+// whole one, as far as it is written: the end of the input answers only where
+// nothing written already has.
+func resendAPIKeyBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + resendAPIKeyIDChars + 1 + resendAPIKeySecretChars
+	s := src[i:min(end, len(src))]
+	if len(s) > resendAPIKeyIDChars && s[resendAPIKeyIDChars] != resendAPIKeySeparator {
+		return 0, false, false
 	}
-	if s[resendAPIKeyIDChars] != resendAPIKeySeparator {
-		return false
-	}
-	for i := range len(s) {
-		if i == resendAPIKeyIDChars {
+	for j := range len(s) {
+		if j == resendAPIKeyIDChars {
 			continue
 		}
-		if !isBase62Byte(s[i]) {
-			return false
+		if !isBase62Byte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // resendAPIKeyTail is what the scan settles the tail of its input by.

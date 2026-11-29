@@ -618,7 +618,8 @@ func Test_ClojarsDeployToken_aPrefixInFrontOfAToken(t *testing.T) {
 // number, what the second return of Find settles on the three shapes
 // builtin_clojars_deploy_token.go's rationale on settling names: a piece of the
 // prefix standing at the end of the input, a candidate the end of the input cut
-// short, and a whole match with nothing left unsettled behind it.
+// short while what is written of it could still be a token, and a whole match
+// with nothing left unsettled behind it.
 func Test_ClojarsDeployToken_holdsACandidateTheInputCutShort(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -653,14 +654,22 @@ func Test_ClojarsDeployToken_holdsACandidateTheInputCutShort(t *testing.T) {
 		{
 			// The same, with a candidate that had already failed: its first
 			// character is a letter past f, so no text carrying on from here
-			// could have made it a token. The scan settles where the candidate
-			// opened all the same, which is the decision builtin_scan.go argues
-			// — reading what is written of a truncated candidate would cost a
-			// second grammar, and a few bytes at the end of a write are not
-			// worth one.
+			// could make it a token and nothing is held back.
 			name:   "a body the input cuts short, already carrying a character no body holds",
 			src:    "CLOJARS_g123456789abcdef",
-			retain: 0,
+			retain: len("CLOJARS_g123456789abcdef"),
+		},
+		{
+			// An uppercase hexadecimal digit, which the case a body is written
+			// in leaves out, rules a candidate out just the same.
+			name:   "a body the input cuts short, carrying an uppercase digit",
+			src:    "CLOJARS_0123456789ABCDEF",
+			retain: len("CLOJARS_0123456789ABCDEF"),
+		},
+		{
+			name:   "a whole prefix with prose behind it",
+			src:    "set CLOJARS_ to the token",
+			retain: len("set CLOJARS_ to the token"),
 		},
 		{
 			// A whole token with more text after it, ending in a byte no piece

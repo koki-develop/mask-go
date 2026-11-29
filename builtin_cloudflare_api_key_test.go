@@ -554,8 +554,9 @@ func Test_CloudflareAPIKey_scanIsLinear(t *testing.T) {
 // Test_CloudflareAPIKey_settlesWhatTheInputCutShort holds Find's second
 // return to the offset in front of which nothing further back can still
 // become a key, which is either a piece of the prefix standing at the end of
-// the input or a candidate the end of the input cut short. What every
-// built-in owes about this offset over generated text and over the samples is
+// the input or a candidate the end of the input cut short while what is
+// written of it could still be a key. What every built-in owes about this
+// offset over generated text and over the samples is
 // driven in builtins_test.go and fuzz_test.go; what is written out here is
 // which inputs of this pattern's own shape hold anything back, since nothing
 // else names them.
@@ -576,6 +577,31 @@ func Test_CloudflareAPIKey_settlesWhatTheInputCutShort(t *testing.T) {
 			name: "a body the end of the input cut short",
 			src:  "cfk_0123456789abcdef0123456789ab",
 			want: 0,
+		},
+		{
+			name: "a checksum the end of the input cut short",
+			src:  "cfk_0123456789abcdef0123456789abcdef012345670123ab",
+			want: 0,
+		},
+		{
+			// What is written of each of these bodies already carries a
+			// character that cannot stand where it is written — one outside
+			// the letters and digits in the secret, one outside hexadecimal in
+			// the checksum — so no text carrying on from here makes any of them
+			// a key and nothing is held back.
+			name: "a secret the end of the input cut short, with a character no secret may carry in it",
+			src:  "cfk_0123-",
+			want: len("cfk_0123-"),
+		},
+		{
+			name: "a checksum the end of the input cut short, with a character outside hexadecimal in it",
+			src:  "cfk_0123456789abcdef0123456789abcdef012345670123g",
+			want: len("cfk_0123456789abcdef0123456789abcdef012345670123g"),
+		},
+		{
+			name: "a whole prefix with prose behind it",
+			src:  "a key is written cfk_ then the rest",
+			want: len("a key is written cfk_ then the rest"),
 		},
 		{
 			// A whole key reaching the end of the input. Nothing is read

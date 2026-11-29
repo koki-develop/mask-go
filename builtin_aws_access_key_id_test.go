@@ -379,7 +379,8 @@ func Test_AWSAccessKeyID_leavesWhatFollowsAlone(t *testing.T) {
 // Test_AWSAccessKeyID_settlesWhatTheInputCutShort holds Find's second return
 // to the offset in front of which nothing further back can still become a
 // key, which is either a piece of a prefix standing at the end of the input
-// or a candidate the end of the input cut short. What every built-in owes
+// or a candidate the end of the input cut short while what is written of it
+// could still be a key. What every built-in owes
 // about that offset over generated text and over the samples is driven in
 // builtins_test.go and fuzz_test.go; what is written out here is which inputs
 // of this pattern's own shape hold anything back, since nothing else names
@@ -401,6 +402,32 @@ func Test_AWSAccessKeyID_settlesWhatTheInputCutShort(t *testing.T) {
 			name: "a body the end of the input cut short",
 			src:  "AKIA0123456789ABCDE",
 			want: 0,
+		},
+		{
+			name: "a body under the other prefix the end of the input cut short",
+			src:  "ASIA0123",
+			want: 0,
+		},
+		{
+			// What is written of the body already carries a character no key
+			// is written with, so no text carrying on from here makes this a
+			// key and nothing is held back.
+			name: "a body the end of the input cut short, with a character no body may carry in it",
+			src:  "AKIA12 short",
+			want: 12,
+		},
+		{
+			name: "a body the end of the input cut short, with a lowercase letter in it",
+			src:  "AKIA0123abcd",
+			want: 12,
+		},
+		{
+			// A candidate opens on the A and the I two characters behind it,
+			// and here what stands there spells neither prefix, so the
+			// candidate is turned away though the end of the input cut it short.
+			name: "a candidate spelling neither prefix, cut short",
+			src:  "XAI_API",
+			want: 7,
 		},
 		{
 			// A whole key reaching the end of the input. Nothing is read

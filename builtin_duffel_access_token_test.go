@@ -668,7 +668,8 @@ func Test_DuffelAccessToken_aDigestBehindThePrefix(t *testing.T) {
 func Test_DuffelAccessToken_holdsATokenTheInputCutShort(t *testing.T) {
 	// The second return of Find, held to a literal offset on the two shapes
 	// builtin_scan.go names: a piece of a prefix standing at the end of the
-	// input, and a candidate the end of the input cut short.
+	// input, and a candidate the end of the input cut short while what is
+	// written of it could still be a token.
 	tests := []struct {
 		name   string
 		src    string
@@ -694,6 +695,19 @@ func Test_DuffelAccessToken_holdsATokenTheInputCutShort(t *testing.T) {
 			name:   "a body the input cuts short of the count",
 			src:    "duffel_live_0123456789abcdef",
 			retain: 0,
+		},
+		{
+			// What is written of the body already carries a character no body
+			// is written with, so no text carrying on from here makes this a
+			// token and nothing is held back.
+			name:   "a body the input cuts short, with a character no body may carry in it",
+			src:    "duffel_test_ tokens",
+			retain: len("duffel_test_ tokens"),
+		},
+		{
+			name:   "a body the input cuts short, with a full stop in it",
+			src:    "duffel_live_0123456789.abcdef",
+			retain: len("duffel_live_0123456789.abcdef"),
 		},
 		{
 			// A mode the scan does not read, long enough for the mode test to
@@ -859,26 +873,34 @@ func Test_duffelAccessTokenChars(t *testing.T) {
 	}
 }
 
-func Test_isDuffelAccessTokenBody(t *testing.T) {
+func Test_duffelAccessTokenBodyEnd(t *testing.T) {
 	// The count and the alphabet together, stated over every byte rather than
 	// by example: a body is exactly duffelAccessTokenBodyChars characters and
-	// each of them base64url.
+	// each of them base64url, and nothing behind the count is read.
 	body := strings.Repeat("a", duffelAccessTokenBodyChars)
 
-	if !isDuffelAccessTokenBody(body) {
-		t.Errorf("isDuffelAccessTokenBody(%q) = false, want a body of %d characters to be one", body, duffelAccessTokenBodyChars)
+	if end, ok, cut := duffelAccessTokenBodyEnd(body, 0); end != len(body) || !ok || cut {
+		t.Errorf("duffelAccessTokenBodyEnd(%q, 0) = %d, %v, %v, want a body of %d characters to be one", body, end, ok, cut, duffelAccessTokenBodyChars)
 	}
-	for _, s := range []string{body[:len(body)-1], body + "a"} {
-		if isDuffelAccessTokenBody(s) {
-			t.Errorf("isDuffelAccessTokenBody(%q) = true, want only %d characters to be a body", s, duffelAccessTokenBodyChars)
-		}
+	if end, ok, cut := duffelAccessTokenBodyEnd(body+"a", 0); end != len(body) || !ok || cut {
+		t.Errorf("duffelAccessTokenBodyEnd(%q, 0) = %d, %v, %v, want the body to end at the count", body+"a", end, ok, cut)
+	}
+	if _, ok, cut := duffelAccessTokenBodyEnd(body[:len(body)-1], 0); ok || !cut {
+		t.Errorf("duffelAccessTokenBodyEnd(%q, 0) = %v, %v, want a body one short of the count to be cut short", body[:len(body)-1], ok, cut)
 	}
 
+	// The same alphabet decides a body the end of the input cut short: a byte
+	// a body may hold leaves it cut short, and one it may not turns it away
+	// however much would have followed.
 	for c := range 256 {
 		b := byte(c)
 		src := body[:len(body)-1] + string([]byte{b})
-		if got, want := isDuffelAccessTokenBody(src), isBase64URLByte(b); got != want {
-			t.Errorf("isDuffelAccessTokenBody(%q) = %v with %q in it, want %v", src, got, b, want)
+		if _, ok, cut := duffelAccessTokenBodyEnd(src, 0); ok != isBase64URLByte(b) || cut {
+			t.Errorf("duffelAccessTokenBodyEnd(%q, 0) = %v, %v with %q in it, want %v, false", src, ok, cut, b, isBase64URLByte(b))
+		}
+		cutSrc := string([]byte{b})
+		if _, ok, cut := duffelAccessTokenBodyEnd(cutSrc, 0); ok || cut != isBase64URLByte(b) {
+			t.Errorf("duffelAccessTokenBodyEnd(%q, 0) = %v, %v, want false, %v", cutSrc, ok, cut, isBase64URLByte(b))
 		}
 	}
 }

@@ -192,16 +192,16 @@ var postmanAPIKey = newBuiltin("postman-api-key", &postmanAPIKeyTail, func(src s
 			continue
 		}
 
-		body := start + len(postmanAPIKeyPrefix)
-		end := start + postmanAPIKeyChars
-		if end > len(src) {
-			// The input ends inside the body, and the counts and the hyphen
-			// dividing them are the whole of what tells a key from any other
-			// run written behind the prefix.
+		end, ok, cut := postmanAPIKeyBodyEnd(src, start+len(postmanAPIKeyPrefix))
+		if cut {
+			// The input ends inside the body with nothing written yet that
+			// rules it out, and the counts and the hyphen dividing them are
+			// the whole of what tells a key from any other run written behind
+			// the prefix.
 			retain = min(retain, start)
 			continue
 		}
-		if isPostmanAPIKeyBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -247,32 +247,41 @@ const (
 	postmanAPIKeyChars = len(postmanAPIKeyPrefix) + postmanAPIKeyBodyChars
 )
 
-// isPostmanAPIKeyBody reports whether s is everything behind the prefix of a
-// key: postmanAPIKeyFirstChars letters and digits, the separator, and
-// postmanAPIKeySecondChars more.
+// postmanAPIKeyBodyEnd returns where everything behind the prefix of a key
+// standing at i in src ends, whether it stands there at all, and whether the
+// end of the input is what answered that. That is postmanAPIKeyFirstChars
+// letters and digits, the separator, and postmanAPIKeySecondChars more.
 //
-// It is handed the counts as well as the characters so that they are checked in
-// one place rather than being left to the caller to have cut correctly.
+// The counts are kept here as well as the characters so that they are checked
+// in one place rather than being left to the caller to have cut correctly, and
+// so that a body the end of the input cut short is read by the same tests as a
+// whole one, as far as it is written: the end of the input answers only where
+// nothing written already has.
 //
 // The separator is tested before either segment is walked. It is the one
 // character of a body the alphabet does not admit, so a run of that alphabet —
 // a digest, an identifier, a base62 payload — is turned away by a single
 // comparison rather than by twenty-four.
-func isPostmanAPIKeyBody(s string) bool {
-	if len(s) != postmanAPIKeyBodyChars || s[postmanAPIKeyFirstChars] != postmanAPIKeySeparator {
-		return false
+func postmanAPIKeyBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + postmanAPIKeyBodyChars
+	s := src[i:min(end, len(src))]
+	if len(s) > postmanAPIKeyFirstChars && s[postmanAPIKeyFirstChars] != postmanAPIKeySeparator {
+		return 0, false, false
 	}
-	for i := range postmanAPIKeyFirstChars {
-		if !isBase62Byte(s[i]) {
-			return false
+	for j := range min(len(s), postmanAPIKeyFirstChars) {
+		if !isBase62Byte(s[j]) {
+			return 0, false, false
 		}
 	}
-	for i := postmanAPIKeyFirstChars + 1; i < len(s); i++ {
-		if !isBase62Byte(s[i]) {
-			return false
+	for j := postmanAPIKeyFirstChars + 1; j < len(s); j++ {
+		if !isBase62Byte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // postmanAPIKeyTail is what the scan settles the tail of its input by.

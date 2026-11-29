@@ -207,16 +207,16 @@ var pulumiAccessToken = newBuiltin("pulumi-access-token", &pulumiAccessTokenTail
 			continue
 		}
 
-		body := start + len(pulumiAccessTokenPrefix)
-		end := start + pulumiAccessTokenChars
-		if end > len(src) {
-			// The input ends inside this candidate, so the count that is the
-			// whole of what tells it from anything else written behind the
-			// prefix cannot be taken here.
+		end, ok, cut := pulumiAccessTokenBodyEnd(src, start+len(pulumiAccessTokenPrefix))
+		if cut {
+			// The input ends inside this candidate with nothing written yet
+			// that rules it out, so the count that is the whole of what tells
+			// it from anything else written behind the prefix cannot be taken
+			// here.
 			retain = min(retain, start)
 			continue
 		}
-		if isPulumiAccessTokenBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -256,21 +256,28 @@ const (
 	pulumiAccessTokenChars = len(pulumiAccessTokenPrefix) + pulumiAccessTokenBodyChars
 )
 
-// isPulumiAccessTokenBody reports whether s is everything behind the prefix of a
-// token: exactly pulumiAccessTokenBodyChars lowercase hexadecimal characters.
+// pulumiAccessTokenBodyEnd returns where everything behind the prefix of a
+// token standing at i in src ends, whether it stands there at all, and whether
+// the end of the input is what answered that. That is exactly
+// pulumiAccessTokenBodyChars lowercase hexadecimal characters.
 //
-// It is handed the count as well as the characters so that the two are checked
-// in one place rather than the count left to the caller to have cut correctly.
-func isPulumiAccessTokenBody(s string) bool {
-	if len(s) != pulumiAccessTokenBodyChars {
-		return false
-	}
-	for i := range len(s) {
-		if !isPulumiAccessTokenBodyByte(s[i]) {
-			return false
+// The count is kept here as well as the characters so that the two are checked
+// in one place rather than the count left to the caller to have cut correctly,
+// and so that a body the end of the input cut short is read by the same test
+// as a whole one, as far as it is written: the end of the input answers only
+// where nothing written already has.
+func pulumiAccessTokenBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + pulumiAccessTokenBodyChars
+	s := src[i:min(end, len(src))]
+	for j := range len(s) {
+		if !isPulumiAccessTokenBodyByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // isPulumiAccessTokenBodyByte reports whether c is a lowercase hexadecimal

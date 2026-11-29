@@ -240,16 +240,16 @@ var rubyGemsAPIKey = newBuiltin("rubygems-api-key", &rubyGemsAPIKeyTail, func(sr
 			continue
 		}
 
-		body := start + len(rubyGemsAPIKeyPrefix)
-		end := start + rubyGemsAPIKeyChars
-		if end > len(src) {
-			// The input ends inside this candidate, so the count that is the
-			// whole of what tells it from anything else written behind the
-			// prefix cannot be taken here.
+		end, ok, cut := rubyGemsAPIKeyBodyEnd(src, start+len(rubyGemsAPIKeyPrefix))
+		if cut {
+			// The input ends inside this candidate with nothing written yet
+			// that rules it out, so the count that is the whole of what tells
+			// it from anything else written behind the prefix cannot be taken
+			// here.
 			retain = min(retain, start)
 			continue
 		}
-		if isRubyGemsAPIKeyBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -299,21 +299,28 @@ const (
 	rubyGemsAPIKeyChars = len(rubyGemsAPIKeyPrefix) + rubyGemsAPIKeyBodyChars
 )
 
-// isRubyGemsAPIKeyBody reports whether s is everything behind the prefix of a
-// key: exactly rubyGemsAPIKeyBodyChars characters of the body's alphabet.
+// rubyGemsAPIKeyBodyEnd returns where everything behind the prefix of a key
+// standing at i in src ends, whether it stands there at all, and whether the
+// end of the input is what answered that. That is exactly
+// rubyGemsAPIKeyBodyChars characters of the body's alphabet.
 //
-// It is handed the count as well as the characters so that the two are checked
-// in one place rather than the count left to the caller to have cut correctly.
-func isRubyGemsAPIKeyBody(s string) bool {
-	if len(s) != rubyGemsAPIKeyBodyChars {
-		return false
-	}
-	for i := range len(s) {
-		if !isRubyGemsAPIKeyBodyByte(s[i]) {
-			return false
+// The count is kept here as well as the characters so that the two are checked
+// in one place rather than the count left to the caller to have cut correctly,
+// and so that a body the end of the input cut short is read by the same test
+// as a whole one, as far as it is written: the end of the input answers only
+// where nothing written already has.
+func rubyGemsAPIKeyBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + rubyGemsAPIKeyBodyChars
+	s := src[i:min(end, len(src))]
+	for j := range len(s) {
+		if !isRubyGemsAPIKeyBodyByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // isRubyGemsAPIKeyBodyByte reports whether c is a lowercase hexadecimal digit,

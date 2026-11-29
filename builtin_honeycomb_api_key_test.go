@@ -947,7 +947,8 @@ func Test_HoneycombAPIKey_scanIsLinear(t *testing.T) {
 
 // Test_HoneycombAPIKey_holdsAKeyTheInputCutShort states, with a literal number,
 // what the second return of Find settles: a piece of an opening standing at the
-// end of the input, a candidate the end of the input cut short, and a whole
+// end of the input, a candidate the end of the input cut short while what is
+// written of it could still be a key of the kind its opening names, and a whole
 // match with nothing left unsettled behind it.
 func Test_HoneycombAPIKey_holdsAKeyTheInputCutShort(t *testing.T) {
 	tests := []struct {
@@ -991,6 +992,43 @@ func Test_HoneycombAPIKey_holdsAKeyTheInputCutShort(t *testing.T) {
 			name:   "a body the input cuts short of the count",
 			src:    "hcxik_0123456789abcdefghijklmnop",
 			retain: 0,
+		},
+		{
+			// The same for a management key, cut short in its key ID and in its
+			// secret behind the colon.
+			name:   "a management key's id the input cuts short",
+			src:    "hcxmk_0123",
+			retain: 0,
+		},
+		{
+			name:   "a management key's secret the input cuts short",
+			src:    "hcxmk_0123456789abcdefghijklmnop:0123",
+			retain: 0,
+		},
+		{
+			// What is written of each of these already rules it out — a
+			// character no body is written in, a colon missing from where a
+			// management key writes one, a colon where an ingest key writes
+			// none — so no text carrying on from here makes any of them a key
+			// and the input is settled to its end.
+			name:   "a body the input cuts short, with a character no body may carry in it",
+			src:    "hcxik_0123-",
+			retain: len("hcxik_0123-"),
+		},
+		{
+			name:   "a management key the input cuts short, with no colon where one must stand",
+			src:    "hcxmk_0123456789abcdefghijklmnopq",
+			retain: len("hcxmk_0123456789abcdefghijklmnopq"),
+		},
+		{
+			name:   "a management key's secret the input cuts short, with a character no secret may carry in it",
+			src:    "hcxmk_0123456789abcdefghijklmnop:01-",
+			retain: len("hcxmk_0123456789abcdefghijklmnop:01-"),
+		},
+		{
+			name:   "an ingest key the input cuts short, with a colon where its kind writes none",
+			src:    "hcxik_0123456789abcdefghijklmnop:",
+			retain: len("hcxik_0123456789abcdefghijklmnop:"),
 		},
 		{
 			// A whole key, and its last five characters an opening of their own.

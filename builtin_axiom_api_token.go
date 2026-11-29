@@ -177,15 +177,15 @@ var axiomAPIToken = newBuiltin("axiom-api-token", &axiomAPITokenTail, func(src s
 			continue
 		}
 
-		body := start + len(axiomAPITokenPrefix)
-		end := start + axiomAPITokenChars
-		if end > len(src) {
-			// The input ends inside the body, and the layout is the whole of
+		end, ok, cut := axiomTokenBodyEnd(src, start+len(axiomAPITokenPrefix))
+		if cut {
+			// The input ends inside the body with everything written so far
+			// standing where the layout puts it, and the layout is the whole of
 			// what tells a token from any other run written behind the prefix.
 			retain = min(retain, start)
 			continue
 		}
-		if isAxiomTokenBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}

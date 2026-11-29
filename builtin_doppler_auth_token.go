@@ -151,14 +151,15 @@ func DopplerAuthToken() Pattern { return dopplerAuthToken }
 // answered for. Every token carries a whole prefix, so a text carrying none of
 // them carries no token and the scan has nothing to find in it.
 //
-// A tail it cannot declare. A candidate here opens on dopplerAuthTokenOpening
-// and reads the kind forward from it, so dp. and a character no kind of this
-// vendor's opens with — dp.0 is one — opens a candidate the input can end
-// inside, and the scan is pinned at it. What the whole prefixes settle is
-// further along, so a Masker answering for this scan would release those bytes:
-// no value stands in them, but the bytes are the scan's own to hold. So a
-// stream runs this scan rather than answering for it, and Mask, which settles
-// nothing, passes it over.
+// It declares no tail, so a stream runs this scan rather than answering for
+// it, and Mask, which settles nothing, passes it over. A candidate here opens on
+// dopplerAuthTokenOpening and reads the kind forward from it rather than
+// reading a whole prefix back, so what it settles at a kind the end of the
+// input cut short is that walk's answer rather than the prefixes'. The walk
+// holds such a kind only while what is written of it opens one of the kinds —
+// dp. and a character no kind opens with, dp.0 among them, is walked past —
+// which is the text a piece of a whole prefix standing at the end of the input
+// is.
 var dopplerAuthToken = newBuiltinFilteredOn("doppler-auth-token", dopplerAuthTokenPrefixes, func(src string) ([]Span, int) {
 	var spans []Span
 
@@ -187,6 +188,8 @@ var dopplerAuthToken = newBuiltinFilteredOn("doppler-auth-token", dopplerAuthTok
 
 		kindEnd, ok, cut := dopplerAuthTokenKindEnd(src, start+len(dopplerAuthTokenOpening))
 		if cut {
+			// The input ends inside the kind with what is written of it still
+			// opening one, so the separator that would close it may yet arrive.
 			retain = min(retain, start)
 			continue
 		}
@@ -194,9 +197,6 @@ var dopplerAuthToken = newBuiltinFilteredOn("doppler-auth-token", dopplerAuthTok
 			continue
 		}
 		kind := src[start+len(dopplerAuthTokenOpening) : kindEnd]
-		if !isDopplerAuthTokenKind(kind) {
-			continue
-		}
 
 		// The body reading first, and the segment only where that fails: a
 		// segment closes within thirty-five characters and a body opens on
@@ -298,6 +298,19 @@ var dopplerAuthTokenKinds = []string{"ct", "pt", "st", "sa", "said", "scim", "au
 // token format for.
 func isDopplerAuthTokenKind(s string) bool { return slices.Contains(dopplerAuthTokenKinds, s) }
 
+// opensDopplerAuthTokenKind reports whether s is what one of the kinds Doppler
+// names a token format for opens with, which is what a kind the end of the
+// input cut short has to be for the separator closing it to make a prefix. A
+// kind whole is one that opens itself.
+func opensDopplerAuthTokenKind(s string) bool {
+	for _, kind := range dopplerAuthTokenKinds {
+		if strings.HasPrefix(kind, s) {
+			return true
+		}
+	}
+	return false
+}
+
 // dopplerAuthTokenKindChars is the longest kind there is, which is what bounds
 // the walk looking for the separator that closes one. It is read out of the
 // kinds rather than written beside them, so that a longer kind added is a kind
@@ -328,22 +341,26 @@ var dopplerAuthTokenPrefixes = func() []string {
 var dopplerAuthTokenTail = newPrefixTail(dopplerAuthTokenPrefixes...)
 
 // dopplerAuthTokenKindEnd returns where the kind standing at i in src ends,
-// which is the index of the separator closing it, whether a separator closed it
-// within the width of the longest kind, and whether the end of the input is what
-// stopped the walk.
+// which is the index of the separator closing it, whether a kind Doppler names
+// stands there closed by a separator within the width of the longest kind, and
+// whether the end of the input is what answered that.
 //
 // It reads to the separator rather than trying each prefix in turn, so that the
-// kind is read once however many kinds there are. What is behind the separator
-// is no business of this walk: it hands back the text between the two and the
-// caller asks whether that is a kind.
+// kind is read once however many kinds there are, and only then asks whether
+// the text between the two is a kind. What is behind the separator is no
+// business of this walk. A kind the end of the input cut short is asked the
+// same question as far as it is written — whether it opens a kind — so that
+// dp. and a character no kind opens with is turned away where it stands rather
+// than held for a separator that could close nothing.
 func dopplerAuthTokenKindEnd(src string, i int) (int, bool, bool) {
 	for j := i; j-i <= dopplerAuthTokenKindChars; j++ {
 		if j == len(src) {
-			// The kind is not closed, and what would close it may yet arrive.
-			return 0, false, true
+			// The kind is not closed, and what would close it may yet arrive
+			// where what is written of it still opens one.
+			return 0, false, opensDopplerAuthTokenKind(src[i:])
 		}
 		if src[j] == dopplerAuthTokenSeparator {
-			return j, true, false
+			return j, isDopplerAuthTokenKind(src[i:j]), false
 		}
 	}
 	// A run wider than the longest kind, which no text carrying on from here

@@ -629,8 +629,9 @@ func Test_AxiomAPIToken_aBareUUID(t *testing.T) {
 
 // Test_AxiomAPIToken_holdsATokenTheInputCutShort states, with a literal number,
 // what the second return of Find settles: a piece of the prefix standing at the
-// end of the input, a candidate the end of the input cut short, and a whole
-// match with nothing left unsettled behind it.
+// end of the input, a candidate the end of the input cut short while what is
+// written of it could still be a token, and a whole match with nothing left
+// unsettled behind it.
 func Test_AxiomAPIToken_holdsATokenTheInputCutShort(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -666,23 +667,37 @@ func Test_AxiomAPIToken_holdsATokenTheInputCutShort(t *testing.T) {
 		{
 			// A candidate the input cut short whose bytes already break the
 			// layout: a hexadecimal digit stands where the first separator
-			// belongs, so no text carrying on from here could make this a token.
-			// It is held from its own start all the same, which is the rule
-			// against reading what is written of a truncated candidate — a scan
-			// that worked out this one was hopeless would be keeping a second
-			// grammar, of the halves, beside the first and free to disagree with
-			// it. The cases above end inside a candidate that is still well
-			// formed, so none of them can tell the two apart.
+			// belongs, so no text carrying on from here could make this a token
+			// and nothing is held back. The cases above end inside a candidate
+			// that is still well formed, which is what tells the two apart.
 			name:   "a candidate the input cut short that the layout already broke",
 			src:    "xaat-01234567089ab",
-			retain: 0,
+			retain: len("xaat-01234567089ab"),
 		},
 		{
-			// The same body written long enough for the layout to be read and
-			// rejected. Settled to the end says the body test decided it; the case
-			// above settles at the candidate instead, since the input runs out
-			// before the layout is read and the scan gives up on it rather than
-			// reading what is written of it.
+			// The other ways what is written of a body parts from the layout —
+			// a character outside hexadecimal inside a group, a separator where
+			// a group goes on — settle the input the same way.
+			name:   "a body the input cuts short, with a character outside hexadecimal in a group",
+			src:    "xaat-0123g",
+			retain: len("xaat-0123g"),
+		},
+		{
+			name:   "a body the input cuts short, with a separator inside a group",
+			src:    "xaat-01234567-89-",
+			retain: len("xaat-01234567-89-"),
+		},
+		{
+			name:   "a whole prefix with prose behind it",
+			src:    "tokens look like xaat- and so on",
+			retain: len("tokens look like xaat- and so on"),
+		},
+		{
+			// The same body written long enough for the layout to be read
+			// whole and rejected. Settled to the end says the body test decided
+			// it; the case one character short of the layout settles at the
+			// candidate instead, since everything written of it stands where
+			// the layout puts it and the character still to come decides it.
 			name:   "a candidate the body turned away, read to the end",
 			src:    "xaat-01234567-89ab-cdef-0123-456789abcde. tail",
 			retain: len("xaat-01234567-89ab-cdef-0123-456789abcde. tail"),

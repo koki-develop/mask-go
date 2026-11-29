@@ -117,7 +117,10 @@ func PlanetScaleToken() Pattern { return planetScaleToken }
 // redaction with the last eight characters of the refresh token beside it,
 // which is text it cannot take back. The scan reports the longer candidate as
 // cut short even where the shorter one is whole, which holds the stream from
-// the start of the value until the rest arrives.
+// the start of the value until the rest arrives. It holds a candidate for as
+// long as any kind could still read what is written of it, since text the end
+// of the input cut short has not yet chosen between them, and settles it once
+// something written has ruled out every kind.
 // Test_planetScaleTokenKinds holds the order to trying a kind before any kind
 // that is an opening of it.
 //
@@ -247,19 +250,21 @@ var planetScaleToken = newBuiltin("planetscale-token", &planetScaleTokenTail, fu
 				continue
 			}
 
-			body := kinds + len(kind)
-			end := body + planetScaleTokenBodyChars
-			if end > len(src) {
-				// The input ends inside this candidate, so the count that is
-				// the whole of what tells it from anything else written behind
-				// the prefix cannot be taken here. The kinds behind it are
-				// tried all the same: a shorter one may be whole where this one
-				// is not, and the span it reports is one this candidate would
-				// widen — which is why the text is held from here either way.
+			end, ok, cut := planetScaleTokenBodyEnd(src, kinds+len(kind))
+			if cut {
+				// The input ends inside this candidate with nothing written
+				// yet that rules it out, so the count that is the whole of
+				// what tells it from anything else written behind the prefix
+				// cannot be taken here. The kinds behind it are tried all the
+				// same: a shorter one may be whole where this one is not, and
+				// the span it reports is one this candidate would widen —
+				// which is why the text is held from here either way. A kind
+				// whose written body is already ruled out holds nothing, and
+				// the text is settled once every kind is.
 				retain = min(retain, start)
 				continue
 			}
-			if !isPlanetScaleTokenBody(src[body:end]) {
+			if !ok {
 				continue
 			}
 			spans = append(spans, Span{Start: start, End: end})
@@ -331,26 +336,32 @@ var planetScaleTokenPrefixes = func() []string {
 // prefixTail (builtin_scan.go) says what that is and why it is built once.
 var planetScaleTokenTail = newPrefixTail(planetScaleTokenPrefixes...)
 
-// isPlanetScaleTokenBody reports whether s is everything behind the prefix of a
-// token: exactly planetScaleTokenBodyChars characters of base64url.
+// planetScaleTokenBodyEnd returns where everything behind the prefix of a
+// token standing at i in src ends, whether it stands there at all, and whether
+// the end of the input is what answered that. That is exactly
+// planetScaleTokenBodyChars characters of base64url.
 //
-// It is handed the count as well as the characters so that the two are checked
+// The count is kept here as well as the characters so that the two are checked
 // in one place rather than the count being left to the caller to have cut
-// correctly.
+// correctly, and so that a body the end of the input cut short is read by the
+// same test as a whole one, as far as it is written: the end of the input
+// answers only where nothing written already has.
 //
 // The alphabet is the shared one in builtin_scan.go rather than a test of this
 // scan's own, because it is the shared alphabet: the count says a body is
 // thirty-two bytes written in base64url, so what a body admits is whatever that
 // encoding admits, and a scan spelling it again here could come to disagree
 // with the other scans reading the same encoding about what that is.
-func isPlanetScaleTokenBody(s string) bool {
-	if len(s) != planetScaleTokenBodyChars {
-		return false
-	}
-	for i := range len(s) {
-		if !isBase64URLByte(s[i]) {
-			return false
+func planetScaleTokenBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + planetScaleTokenBodyChars
+	s := src[i:min(end, len(src))]
+	for j := range len(s) {
+		if !isBase64URLByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }

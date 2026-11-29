@@ -188,15 +188,15 @@ var huggingFaceUserAccessToken = newBuiltin("huggingface-user-access-token", &hu
 			continue
 		}
 
-		body := start + len(huggingFaceUserAccessTokenPrefix)
-		end := start + huggingFaceUserAccessTokenChars
-		if end > len(src) {
-			// The input ends inside the body, and the count is the whole of
-			// what tells a token from any other run written behind the prefix.
+		end, ok, cut := huggingFaceUserAccessTokenBodyEnd(src, start+len(huggingFaceUserAccessTokenPrefix))
+		if cut {
+			// The input ends inside the body with every character written so
+			// far one a body is written in, and the count is the whole of what
+			// tells a token from any other run written behind the prefix.
 			retain = min(retain, start)
 			continue
 		}
-		if isHuggingFaceUserAccessTokenBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -231,23 +231,28 @@ const (
 	huggingFaceUserAccessTokenChars = len(huggingFaceUserAccessTokenPrefix) + huggingFaceUserAccessTokenBodyChars
 )
 
-// isHuggingFaceUserAccessTokenBody reports whether s is everything behind the
-// prefix of a token: exactly huggingFaceUserAccessTokenBodyChars letters and
-// digits.
+// huggingFaceUserAccessTokenBodyEnd returns where the body standing at i in src
+// ends, whether one stands there at all, and whether the end of the input is
+// what answered that. A body is exactly huggingFaceUserAccessTokenBodyChars
+// letters and digits.
 //
-// It is handed the count as well as the characters so that the two are checked
+// The count is kept here as well as the characters so that the two are checked
 // in one place rather than the count being left to the caller to have cut
-// correctly.
-func isHuggingFaceUserAccessTokenBody(s string) bool {
-	if len(s) != huggingFaceUserAccessTokenBodyChars {
-		return false
-	}
-	for i := range len(s) {
-		if !isBase62Byte(s[i]) {
-			return false
+// correctly, and so that a body the end of the input cut short is read over the
+// same alphabet as a whole one: the end of the input answers only where no
+// character written already has.
+func huggingFaceUserAccessTokenBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + huggingFaceUserAccessTokenBodyChars
+	s := src[i:min(end, len(src))]
+	for j := range len(s) {
+		if !isBase62Byte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // huggingFaceUserAccessTokenTail is what the scan settles the tail of its input

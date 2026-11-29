@@ -217,17 +217,16 @@ var harnessAPIKey = newBuiltin("harness-api-key", &harnessAPIKeyTail, func(src s
 			continue
 		}
 
-		secret := start + harnessAPIKeySecretAt
-		if secret > len(src) {
-			// The input ends inside the identifiers, so the counts and the stops
-			// between them — the whole of what tells this candidate from a
-			// dotted name — cannot be taken here. What is written of the
-			// candidate is not read before giving up on it, for the reason
-			// builtin_scan.go gives.
+		secret, ok, cut := harnessAPIKeyIdentifiersEnd(src, start+harnessAPIKeyPrefixChars)
+		if cut {
+			// The input ends inside the identifiers with nothing written yet
+			// that rules the candidate out, so the counts and the stops between
+			// them — the whole of what tells it from a dotted name — cannot be
+			// taken here.
 			retain = min(retain, start)
 			continue
 		}
-		if !isHarnessAPIKeyIdentifiers(src[start+harnessAPIKeyPrefixChars : secret]) {
+		if !ok {
 			continue
 		}
 
@@ -337,36 +336,42 @@ func harnessAPIKeyOpens(s string) bool {
 	return false
 }
 
-// isHarnessAPIKeyIdentifiers reports whether s is everything a key writes
-// between its prefix and its secret: exactly harnessAPIKeyAccountChars
-// characters of the account identifier, the separator, exactly
-// harnessAPIKeyTokenChars of the token identifier, and the separator again.
+// harnessAPIKeyIdentifiersEnd returns where everything a key writes between
+// its prefix and its secret ends, for a key whose identifiers stand at i in
+// src, whether they stand there at all, and whether the end of the input is
+// what answered that. That is exactly harnessAPIKeyAccountChars characters of
+// the account identifier, the separator, exactly harnessAPIKeyTokenChars of the
+// token identifier, and the separator again.
 //
-// The width is checked here rather than left to the caller to have cut
-// correctly: the two indexed reads below would otherwise answer for a slice of
-// some other length, or panic on one too short for them. Both separators are
-// then compared before either identifier is walked, because a candidate that is
-// no key is usually not one at a separator — a dotted name reaching the prefix
-// writes its next stop wherever the name happens to end — and two comparisons
-// turn it away where up to forty-six byte tests would.
-func isHarnessAPIKeyIdentifiers(s string) bool {
-	if len(s) != harnessAPIKeyIdentifiersChars {
-		return false
+// The width is kept here rather than left to the caller to have cut correctly,
+// and so that identifiers the end of the input cut short are read by the same
+// tests as whole ones, as far as they are written: the end of the input answers
+// only where nothing written already has. Both separators are compared before
+// either identifier is walked, wherever they are written, because a candidate
+// that is no key is usually not one at a separator — a dotted name reaching the
+// prefix writes its next stop wherever the name happens to end — and two
+// comparisons turn it away where up to forty-six byte tests would.
+func harnessAPIKeyIdentifiersEnd(src string, i int) (int, bool, bool) {
+	end := i + harnessAPIKeyIdentifiersChars
+	s := src[i:min(end, len(src))]
+	if len(s) > harnessAPIKeyAccountChars && s[harnessAPIKeyAccountChars] != harnessAPIKeySeparator ||
+		len(s) == harnessAPIKeyIdentifiersChars && s[len(s)-1] != harnessAPIKeySeparator {
+		return 0, false, false
 	}
-	if s[harnessAPIKeyAccountChars] != harnessAPIKeySeparator || s[len(s)-1] != harnessAPIKeySeparator {
-		return false
-	}
-	for i := range harnessAPIKeyAccountChars {
-		if !isBase64URLByte(s[i]) {
-			return false
+	for j := range min(len(s), harnessAPIKeyAccountChars) {
+		if !isBase64URLByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	for i := harnessAPIKeyAccountChars + 1; i < len(s)-1; i++ {
-		if !isBase62Byte(s[i]) {
-			return false
+	for j, stop := harnessAPIKeyAccountChars+1, min(len(s), harnessAPIKeyIdentifiersChars-1); j < stop; j++ {
+		if !isBase62Byte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // harnessAPIKeyTail is what the scan settles the tail of its input by.

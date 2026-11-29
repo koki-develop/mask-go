@@ -613,21 +613,101 @@ func TestWriter_releasesTextHoldingNoPrefix(t *testing.T) {
 	// use behind a log: nothing would appear until something else was logged.
 	// Text ending in nothing any pattern opens with is settled where it
 	// stands, so a line reaches the writer underneath as it is written.
-	var got strings.Builder
-	m := New(WithPatterns(AllBuiltinPatterns()...))
-	w := NewWriter(&got, m)
-	defer func() {
-		if err := w.Close(); err != nil {
-			t.Errorf("Close() = %v", err)
-		}
-	}()
+	//
+	// So is a line carrying the opening of a value and less than a value after
+	// it. The line break ends it, and a line break is in no value's body, so
+	// what is written of the candidate already says it is none.
+	for _, line := range releasedLines {
+		t.Run(line, func(t *testing.T) {
+			var got strings.Builder
+			m := New(WithPatterns(AllBuiltinPatterns()...))
+			w := NewWriter(&got, m)
+			defer func() {
+				if err := w.Close(); err != nil {
+					t.Errorf("Close() = %v", err)
+				}
+			}()
 
-	const line = "time=2026-08-17T00:00:00Z level=info msg=\"connection refused\"\n"
-	if _, err := w.Write([]byte(line)); err != nil {
-		t.Fatalf("Write() = %v", err)
+			if _, err := w.Write([]byte(line)); err != nil {
+				t.Fatalf("Write() = %v", err)
+			}
+			if got.String() != line {
+				t.Errorf("after one line the writer underneath has %q, want %q", got.String(), line)
+			}
+		})
 	}
-	if got.String() != line {
-		t.Errorf("after one line the writer underneath has %q, want %q", got.String(), line)
+}
+
+// releasedLines are lines a stream behind every built-in releases as soon as
+// they arrive. The first opens nothing; each of the rest opens a candidate the
+// line break after it ends short of a value.
+var releasedLines = []string{
+	"time=2026-08-17T00:00:00Z level=info msg=\"connection refused\"\n",
+	"a precious stone\n",
+	"see hf_ tokens\n",
+	"wrote to path /tmp/x\n",
+	"AKIA12 short\n",
+}
+
+func TestWriter_holdsTextAValueMayStillGrowFrom(t *testing.T) {
+	// The other side of TestWriter_releasesTextHoldingNoPrefix: where what is
+	// written of a candidate is still the opening of a value, the next write
+	// may finish it, so none of it reaches the writer underneath yet.
+	tests := []struct {
+		name string
+		src  string
+		held string
+	}{
+		{name: "a token cut short", src: "token=ghp_0123", held: "ghp_0123"},
+		{name: "the line opening a private key", src: "-----BEGIN PRIVATE KEY-----\n", held: "-----BEGIN PRIVATE KEY-----\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got strings.Builder
+			w := NewWriter(&got, New(WithPatterns(AllBuiltinPatterns()...)))
+			if _, err := w.Write([]byte(tt.src)); err != nil {
+				t.Fatalf("Write() = %v", err)
+			}
+			if want := strings.TrimSuffix(tt.src, tt.held); got.String() != want {
+				t.Errorf("after writing %q the writer underneath has %q, want %q", tt.src, got.String(), want)
+			}
+			if err := w.Close(); err != nil {
+				t.Fatalf("Close() = %v", err)
+			}
+		})
+	}
+}
+
+func TestWriter_maxRetainedLeavesLinesNoValueCanGrowFrom(t *testing.T) {
+	// What holding such a line costs: a stream holding more than it may goes
+	// on redacting, so a line held for want of reading what was written of it
+	// takes every line after it under the limit as well.
+	const src = "a precious stone\nnext line with nothing\n"
+
+	var got strings.Builder
+	w := NewWriter(&got, New(WithPatterns(AllBuiltinPatterns()...)), WithMaxRetained(8))
+	for _, line := range strings.SplitAfter(src, "\n") {
+		if _, err := w.Write([]byte(line)); err != nil {
+			t.Fatalf("Write() = %v", err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("Close() = %v", err)
+	}
+	if got.String() != src {
+		t.Errorf("the stream gave %q, want %q", got.String(), src)
+	}
+}
+
+func TestReader_maxRetainedLeavesLinesNoValueCanGrowFrom(t *testing.T) {
+	// The Reader side of TestWriter_maxRetainedLeavesLinesNoValueCanGrowFrom,
+	// behind a source handing over one line a read.
+	const src = "a precious stone\nnext line with nothing\n"
+
+	m := New(WithPatterns(AllBuiltinPatterns()...))
+	pieces := strings.SplitAfter(src, "\n")
+	if got := throughReader(t, m, pieces, 4096, WithMaxRetained(8)); got != src {
+		t.Errorf("the stream gave %q, want %q", got, src)
 	}
 }
 
@@ -1418,8 +1498,6 @@ func TestReader_releasesTextBeforeItsSourceIsReadAgain(t *testing.T) {
 	// more has to have that answer handed back on the Reader's first Read,
 	// without the Reader asking the source for a second one — which
 	// oneReadThenFailingReader fails the test for instead of blocking it.
-	const line = "time=2026-08-17T00:00:00Z level=info msg=\"connection refused\"\n"
-
 	tests := []struct {
 		name string
 		m    *Masker
@@ -1428,17 +1506,19 @@ func TestReader_releasesTextBeforeItsSourceIsReadAgain(t *testing.T) {
 		{name: "patterns that settle the line without holding any of it", m: New(WithPatterns(AllBuiltinPatterns()...))},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			r := NewReader(&oneReadThenFailingReader{t: t, src: line}, tt.m)
-			buf := make([]byte, len(line))
-			n, err := r.Read(buf)
-			if err != nil {
-				t.Fatalf("Read() = %d, %v, want %d, nil", n, err, len(line))
-			}
-			if got := string(buf[:n]); got != line {
-				t.Errorf("Read() gave %q, want %q", got, line)
-			}
-		})
+		for _, line := range releasedLines {
+			t.Run(tt.name+"/"+line, func(t *testing.T) {
+				r := NewReader(&oneReadThenFailingReader{t: t, src: line}, tt.m)
+				buf := make([]byte, len(line))
+				n, err := r.Read(buf)
+				if err != nil {
+					t.Fatalf("Read() = %d, %v, want %d, nil", n, err, len(line))
+				}
+				if got := string(buf[:n]); got != line {
+					t.Errorf("Read() gave %q, want %q", got, line)
+				}
+			})
+		}
 	}
 }
 

@@ -217,16 +217,15 @@ var circleCIAPIToken = newBuiltin("circleci-api-token", &circleCIAPITokenTail, f
 			continue
 		}
 
-		body := start + circleCIAPITokenPrefixChars
-		end := start + circleCIAPITokenChars
-		if end > len(src) {
-			// The input ends inside the body, and the counts behind the prefix
-			// are the whole of what tells a token from any other run written
-			// there.
+		end, ok, cut := circleCIAPITokenBodyEnd(src, start+circleCIAPITokenPrefixChars)
+		if cut {
+			// The input ends inside the body with nothing written yet that
+			// rules it out, and the counts behind the prefix are the whole of
+			// what tells a token from any other run written there.
 			retain = min(retain, start)
 			continue
 		}
-		if isCircleCIAPITokenBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -309,34 +308,40 @@ func isCircleCIAPITokenPrefix(s string) bool {
 	return slices.Contains(circleCIAPITokenPrefixes, s)
 }
 
-// isCircleCIAPITokenBody reports whether s is everything behind the prefix of a
-// token: circleCIAPITokenMiddleChars letters and digits, the separator, and
-// circleCIAPITokenTailChars hexadecimal characters.
+// circleCIAPITokenBodyEnd returns where everything behind the prefix of a token
+// standing at i in src ends, whether it stands there at all, and whether the
+// end of the input is what answered that. That is circleCIAPITokenMiddleChars
+// letters and digits, the separator, and circleCIAPITokenTailChars hexadecimal
+// characters.
 //
-// It is handed the count as well as the characters for the reason
-// isCircleCIAPITokenPrefix gives.
-func isCircleCIAPITokenBody(s string) bool {
-	if len(s) != circleCIAPITokenBodyChars {
-		return false
-	}
+// The count is kept here as well as the characters for the reason
+// isCircleCIAPITokenPrefix gives, and so that a body the end of the input cut
+// short is read by the same tests as a whole one, as far as it is written: the
+// end of the input answers only where nothing written already has.
+func circleCIAPITokenBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + circleCIAPITokenBodyChars
+	s := src[i:min(end, len(src))]
 
-	// The separator is compared before either run is walked. It stands at a
-	// fixed offset, and a candidate that is no token is turned away here by one
-	// comparison rather than by twenty-two.
-	if s[circleCIAPITokenMiddleChars] != circleCIAPITokenSeparator {
-		return false
+	// The separator is compared before either run is walked, wherever it is
+	// written. It stands at a fixed offset, and a candidate that is no token is
+	// turned away here by one comparison rather than by twenty-two.
+	if len(s) > circleCIAPITokenMiddleChars && s[circleCIAPITokenMiddleChars] != circleCIAPITokenSeparator {
+		return 0, false, false
 	}
-	for i := range circleCIAPITokenMiddleChars {
-		if !isBase62Byte(s[i]) {
-			return false
+	for j := range min(len(s), circleCIAPITokenMiddleChars) {
+		if !isBase62Byte(s[j]) {
+			return 0, false, false
 		}
 	}
-	for i := circleCIAPITokenMiddleChars + 1; i < len(s); i++ {
-		if !isCircleCIAPITokenHexByte(s[i]) {
-			return false
+	for j := circleCIAPITokenMiddleChars + 1; j < len(s); j++ {
+		if !isCircleCIAPITokenHexByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // isCircleCIAPITokenHexByte reports whether c is a hexadecimal digit of either

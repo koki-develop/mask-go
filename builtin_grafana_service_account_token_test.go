@@ -518,7 +518,8 @@ func Test_GrafanaServiceAccountToken_theCloudPrefix(t *testing.T) {
 // Test_GrafanaServiceAccountToken_holdsATokenTheInputCutShort states, with a
 // literal number, what the second return of Find settles: a piece of the
 // prefix standing at the end of the input, a candidate the end of the input
-// cut short, and a whole match with nothing left unsettled behind it.
+// cut short while what is written of it could still be a token, and a whole
+// match with nothing left unsettled behind it.
 func Test_GrafanaServiceAccountToken_holdsATokenTheInputCutShort(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -539,6 +540,30 @@ func Test_GrafanaServiceAccountToken_holdsATokenTheInputCutShort(t *testing.T) {
 			// count is met.
 			name:   "a secret the input cuts short of the count",
 			src:    "level=info token=glsa_0123456789abcdef012",
+			retain: len("level=info token="),
+		},
+		{
+			// What is written of these already rules each of them out — a
+			// character no secret carries, a separator missing from where it
+			// must stand, a character no checksum carries — so no text carrying
+			// on from here makes any of them a token and nothing is held back.
+			name:   "a secret the input cuts short, with a character no secret may carry in it",
+			src:    "level=info token=glsa_0123-",
+			retain: len("level=info token=glsa_0123-"),
+		},
+		{
+			name:   "a secret with no separator behind it, cut short",
+			src:    "level=info token=glsa_0123456789abcdef0123456789abcdef0",
+			retain: len("level=info token=glsa_0123456789abcdef0123456789abcdef0"),
+		},
+		{
+			name:   "a checksum the input cuts short, with a character no checksum may carry in it",
+			src:    "level=info token=glsa_0123456789abcdef0123456789abcdef_012z",
+			retain: len("level=info token=glsa_0123456789abcdef0123456789abcdef_012z"),
+		},
+		{
+			name:   "a checksum the input cuts short of the count",
+			src:    "level=info token=glsa_0123456789abcdef0123456789abcdef_012",
 			retain: len("level=info token="),
 		},
 		{
@@ -634,25 +659,28 @@ func Test_isGrafanaServiceAccountTokenChecksumByte(t *testing.T) {
 	}
 }
 
-func Test_isGrafanaServiceAccountTokenBody(t *testing.T) {
+func Test_grafanaServiceAccountTokenBodyEnd(t *testing.T) {
 	// The counts, the separator and the two character classes together, stated
-	// over every byte rather than by example.
+	// over every byte rather than by example, over a whole body and over one
+	// the end of the input cut short.
 	secret := strings.Repeat("a", grafanaServiceAccountTokenSecretChars)
 	checksum := strings.Repeat("b", grafanaServiceAccountTokenChecksumChars)
 	body := secret + string(grafanaServiceAccountTokenSeparator) + checksum
 
-	if !isGrafanaServiceAccountTokenBody(body) {
-		t.Errorf("isGrafanaServiceAccountTokenBody(%q) = false, want a body of %d characters to be one", body, grafanaServiceAccountTokenBodyChars)
+	if end, ok, cut := grafanaServiceAccountTokenBodyEnd(body, 0); end != len(body) || !ok || cut {
+		t.Errorf("grafanaServiceAccountTokenBodyEnd(%q) = %d, %v, %v, want a body of %d characters to be one", body, end, ok, cut, grafanaServiceAccountTokenBodyChars)
 	}
-	for _, s := range []string{body[:len(body)-1], body + "b"} {
-		if isGrafanaServiceAccountTokenBody(s) {
-			t.Errorf("isGrafanaServiceAccountTokenBody(%q) = true, want only %d characters to be a body", s, grafanaServiceAccountTokenBodyChars)
-		}
+	if end, ok, cut := grafanaServiceAccountTokenBodyEnd(body+"b", 0); end != len(body) || !ok || cut {
+		t.Errorf("grafanaServiceAccountTokenBodyEnd(%q) = %d, %v, %v, want the body to end at %d with the rest behind it", body+"b", end, ok, cut, len(body))
+	}
+	if _, ok, cut := grafanaServiceAccountTokenBodyEnd(body[:len(body)-1], 0); ok || !cut {
+		t.Errorf("grafanaServiceAccountTokenBodyEnd(%q) = %v, %v, want a body one character short to be cut", body[:len(body)-1], ok, cut)
 	}
 
 	// Every position of the body, byte by byte: the separator's position admits
 	// the separator alone, the secret's positions the alphabet alone, and the
-	// checksum's the hexadecimal digits alone.
+	// checksum's the hexadecimal digits alone. A body cut short right behind the
+	// byte is held exactly where a whole one would still be read.
 	for i := range grafanaServiceAccountTokenBodyChars {
 		for c := range 256 {
 			b := byte(c)
@@ -667,8 +695,14 @@ func Test_isGrafanaServiceAccountTokenBody(t *testing.T) {
 			default:
 				want = isGrafanaServiceAccountTokenChecksumByte(b)
 			}
-			if got := isGrafanaServiceAccountTokenBody(src); got != want {
-				t.Errorf("isGrafanaServiceAccountTokenBody(%q) = %v with %q at %d, want %v", src, got, b, i, want)
+			if _, ok, _ := grafanaServiceAccountTokenBodyEnd(src, 0); ok != want {
+				t.Errorf("grafanaServiceAccountTokenBodyEnd(%q) is a body = %v with %q at %d, want %v", src, ok, b, i, want)
+			}
+			if i == grafanaServiceAccountTokenBodyChars-1 {
+				continue
+			}
+			if _, ok, cut := grafanaServiceAccountTokenBodyEnd(src[:i+1], 0); ok || cut != want {
+				t.Errorf("grafanaServiceAccountTokenBodyEnd(%q) = %v, %v with %q at %d, want no body, cut %v", src[:i+1], ok, cut, b, i, want)
 			}
 		}
 	}

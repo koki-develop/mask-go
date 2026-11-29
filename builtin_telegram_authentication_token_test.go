@@ -550,6 +550,23 @@ func Test_telegramAuthenticationTokenBodyEnd(t *testing.T) {
 			wantCut: true,
 		},
 		{
+			// The narrower width closing on a character that does not decode
+			// there: one more character carries it to the wider width, where
+			// the closing character answers again.
+			name:    "the narrower width at the end of the input, closing on no secret",
+			src:     "A0123456789abcdefghijklmnopqrstuvx",
+			wantOK:  false,
+			wantCut: true,
+		},
+		{
+			// The wider width closing on a character that does not decode
+			// there: one more character carries it past every width, so no
+			// text appended to it makes a secret.
+			name:   "the wider width at the end of the input, closing on no secret",
+			src:    "A0123456789abcdefghijklmnopqrstuvwa",
+			wantOK: false,
+		},
+		{
 			// Already past every width a secret is written to, so no text
 			// appended to it makes one and the answer is settled.
 			name:   "a run past the wider width at the end of the input",

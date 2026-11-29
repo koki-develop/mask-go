@@ -167,16 +167,16 @@ var paddleAPIKey = newBuiltin("paddle-api-key", &paddleAPIKeyTail, func(src stri
 			continue
 		}
 
-		body := start + paddleAPIKeyPrefixChars
-		end := start + paddleAPIKeyChars
-		if end > len(src) {
-			// The input ends inside this candidate, so the counts that are the
-			// whole of what tells it from anything else written behind a prefix
-			// cannot be taken here.
+		end, ok, cut := paddleAPIKeyBodyEnd(src, start+paddleAPIKeyPrefixChars)
+		if cut {
+			// The input ends inside this candidate with nothing written yet
+			// that rules it out, so the counts that are the whole of what tells
+			// it from anything else written behind a prefix cannot be taken
+			// here.
 			retain = min(retain, start)
 			continue
 		}
-		if isPaddleAPIKeyBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -283,39 +283,46 @@ func opensPaddleAPIKeyAt(src string, i int) bool {
 	return false
 }
 
-// isPaddleAPIKeyBody reports whether s is everything behind the prefix of a
-// key: paddleAPIKeyFirstSegmentChars lowercase letters and digits, the
-// separator, paddleAPIKeySecondSegmentChars letters and digits, the separator
-// again, and paddleAPIKeyThirdSegmentChars more.
+// paddleAPIKeyBodyEnd returns where everything behind the prefix of a key
+// standing at i in src ends, whether one stands there at all, and whether the
+// end of the input is what answered that. That is
+// paddleAPIKeyFirstSegmentChars lowercase letters and digits, the separator,
+// paddleAPIKeySecondSegmentChars letters and digits, the separator again, and
+// paddleAPIKeyThirdSegmentChars more.
 //
-// It is handed the counts as well as the characters so that they are checked in
-// one place rather than being left to the caller to have cut correctly. Both
-// separators are tested before any segment is walked: a candidate that is not a
-// key is usually not one at one of those two characters — every digest and
-// every encoded payload written behind a prefix is turned away there — and two
+// The counts are kept here as well as the characters so that they are checked
+// in one place rather than being left to the caller to have cut correctly, and
+// so that a body the end of the input cut short is read by the same tests as a
+// whole one, as far as it is written: the end of the input answers only where
+// nothing written already has. Both separators are tested before any segment
+// is walked, wherever the input reaches them: a candidate that is not a key is
+// usually not one at one of those two characters — every digest and every
+// encoded payload written behind a prefix is turned away there — and two
 // comparisons decline it where up to forty-eight byte tests would.
-func isPaddleAPIKeyBody(s string) bool {
-	if len(s) != paddleAPIKeyBodyChars {
-		return false
+func paddleAPIKeyBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + paddleAPIKeyBodyChars
+	s := src[i:min(end, len(src))]
+	if len(s) > paddleAPIKeyFirstSeparatorIndex && s[paddleAPIKeyFirstSeparatorIndex] != paddleAPIKeySeparator ||
+		len(s) > paddleAPIKeySecondSeparatorIndex && s[paddleAPIKeySecondSeparatorIndex] != paddleAPIKeySeparator {
+		return 0, false, false
 	}
-	if s[paddleAPIKeyFirstSeparatorIndex] != paddleAPIKeySeparator ||
-		s[paddleAPIKeySecondSeparatorIndex] != paddleAPIKeySeparator {
-		return false
-	}
-	for i := range paddleAPIKeyFirstSeparatorIndex {
-		if !isPaddleAPIKeyFirstSegmentByte(s[i]) {
-			return false
+	for j := range min(len(s), paddleAPIKeyFirstSeparatorIndex) {
+		if !isPaddleAPIKeyFirstSegmentByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	for i := paddleAPIKeyFirstSeparatorIndex + 1; i < len(s); i++ {
-		if i == paddleAPIKeySecondSeparatorIndex {
+	for j := paddleAPIKeyFirstSeparatorIndex + 1; j < len(s); j++ {
+		if j == paddleAPIKeySecondSeparatorIndex {
 			continue
 		}
-		if !isBase62Byte(s[i]) {
-			return false
+		if !isBase62Byte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // isPaddleAPIKeyFirstSegmentByte reports whether c belongs to the alphabet the

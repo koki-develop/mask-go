@@ -217,16 +217,16 @@ var dynatraceToken = newBuiltinFilteredOn("dynatrace-token", []string{dynatraceT
 			continue
 		}
 
-		body := start + dynatraceTokenOpeningChars
-		end := start + dynatraceTokenChars
-		if end > len(src) {
-			// The input ends inside this candidate, so the counts that are the
-			// whole of what tells it from anything else written behind the
-			// prefix cannot be taken here.
+		end, ok, cut := dynatraceTokenBodyEnd(src, start+dynatraceTokenOpeningChars)
+		if cut {
+			// The input ends inside this candidate with nothing written yet
+			// that rules it out, so the counts that are the whole of what
+			// tells it from anything else written behind the prefix cannot be
+			// taken here.
 			retain = min(retain, start)
 			continue
 		}
-		if isDynatraceTokenBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -333,31 +333,40 @@ func opensDynatraceTokenAt(src string, i int) (ok, cut bool) {
 	return true, false
 }
 
-// isDynatraceTokenBody reports whether s is everything behind the opening of a
-// token: exactly dynatraceTokenPublicChars characters of the portions'
-// alphabet, the separator, and exactly dynatraceTokenSecretChars more.
+// dynatraceTokenBodyEnd returns where everything behind the opening of a token
+// standing at i in src ends, whether it stands there at all, and whether the
+// end of the input is what answered that. That is exactly
+// dynatraceTokenPublicChars characters of the portions' alphabet, the
+// separator, and exactly dynatraceTokenSecretChars more.
 //
-// It is handed the counts as well as the characters so that they are checked in
-// one place rather than left to the caller to have cut correctly. The separator
-// is tested before either run is walked: a candidate that is not a token is
-// usually not one at that character — every digest written behind the prefix is
-// turned away there — and one comparison declines it where up to twenty-four
-// byte tests would.
-func isDynatraceTokenBody(s string) bool {
-	if len(s) != dynatraceTokenBodyChars || s[dynatraceTokenPublicChars] != dynatraceTokenSeparator {
-		return false
+// The counts are kept here as well as the characters so that they are checked
+// in one place rather than left to the caller to have cut correctly, and so
+// that a body the end of the input cut short is read by the same tests as a
+// whole one, as far as it is written: the end of the input answers only where
+// nothing written already has. The separator is tested before either run is
+// walked: a candidate that is not a token is usually not one at that character
+// — every digest written behind the prefix is turned away there — and one
+// comparison declines it where up to twenty-four byte tests would.
+func dynatraceTokenBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + dynatraceTokenBodyChars
+	s := src[i:min(end, len(src))]
+	if len(s) > dynatraceTokenPublicChars && s[dynatraceTokenPublicChars] != dynatraceTokenSeparator {
+		return 0, false, false
 	}
-	for i := range dynatraceTokenPublicChars {
-		if !isDynatraceTokenByte(s[i]) {
-			return false
+	for j := range min(len(s), dynatraceTokenPublicChars) {
+		if !isDynatraceTokenByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	for i := dynatraceTokenPublicChars + 1; i < len(s); i++ {
-		if !isDynatraceTokenByte(s[i]) {
-			return false
+	for j := dynatraceTokenPublicChars + 1; j < len(s); j++ {
+		if !isDynatraceTokenByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // isDynatraceTokenByte reports whether c belongs to the alphabet both portions

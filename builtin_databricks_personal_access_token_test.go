@@ -527,6 +527,72 @@ func Test_DatabricksPersonalAccessToken_aTokenInsideAToken(t *testing.T) {
 	}
 }
 
+func Test_DatabricksPersonalAccessToken_settlesWhatTheInputCutShort(t *testing.T) {
+	// A body the end of the input cut short is held from its prefix while what
+	// is written of it could still be a token's, and settled once a character
+	// written rules that out: the count is the whole of what tells a token from
+	// any other run written behind the prefix, and the alphabet is what can
+	// tell before the count is reached. What every built-in owes about that
+	// offset is driven over the samples and over generated text in
+	// builtins_test.go and fuzz_test.go; what is written out here is which
+	// inputs of this format hold a cut candidate back, since nothing else
+	// names them.
+	tests := []struct {
+		name string
+		src  string
+		want int
+	}{
+		{
+			name: "the prefix the end of the input cut short",
+			src:  "dap",
+			want: 0,
+		},
+		{
+			name: "the prefix alone",
+			src:  "dapi",
+			want: 0,
+		},
+		{
+			name: "a body the end of the input cut short",
+			src:  "dapi0123456789abcdef",
+			want: 0,
+		},
+		{
+			name: "a body cut short held from its own start rather than from further back",
+			src:  "DATABRICKS_TOKEN=dapi0123456789abcdef",
+			want: 17,
+		},
+		{
+			// What is written of the body already carries a character no body
+			// is written with, so no text carrying on from here makes this a
+			// token and nothing is held back.
+			name: "a body the end of the input cut short, with a character no body may carry in it",
+			src:  "see dapi docs",
+			want: len("see dapi docs"),
+		},
+		{
+			name: "a body the end of the input cut short, with an uppercase hexadecimal digit in it",
+			src:  "dapi0123456789ABCDEF",
+			want: len("dapi0123456789ABCDEF"),
+		},
+		{
+			// The hyphen a tail opens with is no character of the body, so a
+			// body short of the count is not ended by one into a token.
+			name: "a body short of the count followed by a hyphen",
+			src:  "dapi0123456789abcdef-",
+			want: len("dapi0123456789abcdef-"),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, got := DatabricksPersonalAccessToken().Find(tt.src); got != tt.want {
+				t.Errorf("Find(%q) settled %d, want %d", tt.src, got, tt.want)
+			}
+		})
+	}
+}
+
 func Test_DatabricksPersonalAccessToken_settlesNothingAboutAnOpenTail(t *testing.T) {
 	// Where a token ends is not settled by the token: the two characters that
 	// would widen the span stand behind it, so a scan handed the body as the

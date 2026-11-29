@@ -373,9 +373,9 @@ func Test_AstraDBApplicationToken_noMatch(t *testing.T) {
 		{
 			// The counts are what put the divider where the scan reads it, so
 			// an identifier of any other width moves it and nothing stands
-			// there. The short one is followed by a space, which is what makes
-			// it a token the text turned away rather than one the end of the
-			// input cut short.
+			// there. The short one is followed by a space so that its candidate
+			// fits inside the input and is decided whole, rather than as far as
+			// the end of the input writes it.
 			name: "an identifier one character short of the count",
 			src:  "AstraCS:0123456789abcdefghijklm:0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqr ",
 		},
@@ -636,16 +636,16 @@ func Test_AstraDBApplicationToken_holdsATokenTheInputCutShort(t *testing.T) {
 	// What Find's second return settles. builtin_scan.go and the rationale in
 	// builtin_astra_db_application_token.go give two shapes: a piece of the
 	// prefix standing at the end of the input, and a candidate the end of the
-	// input cut short. Everything else is settled to the end of the input: the
-	// counts are exact and no boundary is asked behind a match, so a candidate
-	// that fits inside the input is decided by the text and nothing arriving
-	// later can change it.
+	// input cut short while what is written of it could still be a token.
+	// Everything else is settled to the end of the input: the counts are exact
+	// and no boundary is asked behind a match, so a candidate that fits inside
+	// the input is decided by the text and nothing arriving later can change
+	// it, and one that does not fit is decided as far as it is written.
 	//
-	// A span being settled is not the same as the text it stands in being
-	// settled, and the last case here is where the two part. A candidate can
-	// open inside another, so a token reported whole at the front of the input
-	// can still leave everything from that inner candidate on unsettled — which
-	// is the second shape again rather than a third of its own.
+	// The last case is a candidate opening inside a token reported whole and
+	// running past the end of the input. It is not held: what is written of it
+	// already puts a character of the outer secret where its divider must
+	// stand.
 	tests := []struct {
 		name   string
 		src    string
@@ -699,15 +699,40 @@ func Test_AstraDBApplicationToken_holdsATokenTheInputCutShort(t *testing.T) {
 			retain: len("xxx AstraCS:0123456789abcdefghijklmno:0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqr"),
 		},
 		{
+			// What is written of each of these candidates already rules it out
+			// — a character neither half is written in, a character other than
+			// the divider where the divider must stand, a second colon inside
+			// the secret — so no text carrying on from here makes any of them
+			// a token and nothing is held back.
+			name:   "an identifier the input cut short, with a character no half may carry in it",
+			src:    "xxx AstraCS:0123 4",
+			retain: len("xxx AstraCS:0123 4"),
+		},
+		{
+			name:   "an identifier the input cut short, with no divider behind it",
+			src:    "xxx AstraCS:0123456789abcdefghijklmno",
+			retain: len("xxx AstraCS:0123456789abcdefghijklmno"),
+		},
+		{
+			name:   "a secret the input cut short, with a colon in it",
+			src:    "xxx AstraCS:0123456789abcdefghijklmn:0123:",
+			retain: len("xxx AstraCS:0123456789abcdefghijklmn:0123:"),
+		},
+		{
+			name:   "the prefix with prose behind it",
+			src:    "xxx AstraCS: token",
+			retain: len("xxx AstraCS: token"),
+		},
+		{
 			// A whole token whose identifier closes on the prefix, so a second
-			// candidate opens twenty-five characters into it and the end of the
-			// input cuts that one short. The token is reported and the text
-			// from the inner candidate on is held: what more text could still
-			// carry that candidate to is a token the redaction of this one
-			// would have written over.
-			name:   "a candidate the input cut short inside a whole token",
+			// candidate opens twenty-five characters into it and runs past the
+			// end of the input. The token is reported, and the inner candidate
+			// is not held: the twenty-fifth character of its body is the
+			// outer secret's rather than a divider, so no text carrying on
+			// from here makes it a token.
+			name:   "a candidate running past the end of the input inside a whole token",
 			src:    "AstraCS:0123456789abcdefgAstraCS:0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqr",
-			retain: 25,
+			retain: len("AstraCS:0123456789abcdefgAstraCS:0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqr"),
 		},
 	}
 

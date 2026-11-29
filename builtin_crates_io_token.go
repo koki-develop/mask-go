@@ -240,29 +240,18 @@ var cratesIOToken = newBuiltin("crates-io-token", &cratesIOTokenTail, func(src s
 			continue
 		}
 
-		// The longer form first, and at most one of the two is read here. Its
-		// infix is written in no body, so a candidate carrying it is no API
-		// token at whatever length it runs and there is nothing to fall back
-		// to.
-		body := start + len(cratesIOTokenOpening)
-		chars := cratesIOAPITokenChars
-		if strings.HasPrefix(src[body:], cratesIOTrustedPublishingInfix) {
-			body += len(cratesIOTrustedPublishingInfix)
-			chars = cratesIOTrustedPublishingTokenChars
-		}
-
-		end := start + chars
-		if end > len(src) {
-			// The input ends inside this candidate, so the count that is the
-			// whole of what tells it from anything else written behind the
-			// prefix cannot be taken here. The infix is settled either way: a
-			// candidate reaching its own count has the four characters of it
-			// to read, and one that does not is held from here regardless of
-			// which form it would have become.
+		end, ok, cut := cratesIOTokenBodyEnd(src, start+len(cratesIOTokenOpening))
+		if cut {
+			// The input ends inside this candidate with nothing written yet
+			// that rules out every form, so the count that is the whole of
+			// what tells it from anything else written behind the prefix
+			// cannot be taken here. Which form it would become need not be
+			// known to hold it: the candidate opens at the same byte either
+			// way.
 			retain = min(retain, start)
 			continue
 		}
-		if isCratesIOTokenBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -320,21 +309,45 @@ const (
 	cratesIOTrustedPublishingTokenChars = len(cratesIOTrustedPublishingPrefix) + cratesIOTrustedPublishingBodyChars
 )
 
-// isCratesIOTokenBody reports whether s is a token's body: the base62 alphabet
-// throughout, which is what rand's Alphanumeric draws from.
+// cratesIOTokenBodyEnd returns where everything behind the opening of a token
+// standing at i in src ends, whether it stands there at all, and whether the
+// end of the input is what answered that. That is the infix and
+// cratesIOTrustedPublishingBodyChars characters of the base62 alphabet behind
+// it for a Trusted Publishing token, and cratesIOAPITokenBodyChars of them
+// with nothing in front for an API token; the alphabet is what rand's
+// Alphanumeric draws from.
 //
-// The count is the caller's here where the RubyGems scan beside it hands its
-// helper one, and for a reason rather than by oversight: there are two counts,
-// one per form, and which of them a body is held to is settled where the form
-// is. A helper taking the count would be handed a number the caller had already
-// cut the slice to.
-func isCratesIOTokenBody(s string) bool {
-	for i := range len(s) {
-		if !isBase62Byte(s[i]) {
-			return false
+// The longer form is read first, and at most one of the two is read here. Its
+// infix is written in no body, so a candidate carrying it is no API token at
+// whatever length it runs and there is nothing to fall back to; a candidate
+// carrying none is no Trusted Publishing token and is read as the other. The
+// form is settled here rather than by the caller so that a candidate the end
+// of the input cut short is read by the same tests as a whole one, as far as it
+// is written. A candidate the end cut short on a piece of the infix is held: an
+// opening with nothing written behind it could still be either form, and one
+// with an underscore behind it the longer one, though no API token's body
+// carries an underscore. Past the infix, or where none is written, the body is
+// read over its alphabet against the count of the form it chose, and the end
+// of the input answers only where no character written already has.
+func cratesIOTokenBodyEnd(src string, i int) (int, bool, bool) {
+	chars := cratesIOAPITokenBodyChars
+	if rest := src[i:]; strings.HasPrefix(rest, cratesIOTrustedPublishingInfix) {
+		i += len(cratesIOTrustedPublishingInfix)
+		chars = cratesIOTrustedPublishingBodyChars
+	} else if len(rest) < len(cratesIOTrustedPublishingInfix) && strings.HasPrefix(cratesIOTrustedPublishingInfix, rest) {
+		return 0, false, true
+	}
+	end := i + chars
+	s := src[i:min(end, len(src))]
+	for j := range len(s) {
+		if !isBase62Byte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // cratesIOTokenPrefixes is what a candidate opens with, one entry a form. They

@@ -579,7 +579,8 @@ func Test_LangfuseSecretKey_holdsAKeyTheInputCutShort(t *testing.T) {
 	// What Find's second return settles. builtin_scan.go and the rationale in
 	// builtin_langfuse_secret_key.go give two shapes: a piece of the prefix
 	// standing at the end of the input, and a candidate the end of the input cut
-	// short. Everything else is settled to the end of the input: the count is
+	// short while what is written of it could still be a key. Everything else is
+	// settled to the end of the input: the count is
 	// exact and no boundary is asked behind a match, so a candidate that fits
 	// inside the input is decided by the text and nothing arriving later can
 	// change it.
@@ -634,6 +635,32 @@ func Test_LangfuseSecretKey_holdsAKeyTheInputCutShort(t *testing.T) {
 			name:   "a candidate the text turned away",
 			src:    "xxx sk-lf-0123456-789ab-cdef-0123-456789abcdef",
 			retain: len("xxx sk-lf-0123456-789ab-cdef-0123-456789abcdef"),
+		},
+		{
+			// The same for a candidate the end of the input cut short: what is
+			// written of it already rules it out — a separator where the layout
+			// asks for hexadecimal, hexadecimal where it asks for a separator, a
+			// character no group is written in, a line break straight behind the
+			// prefix — so nothing arriving behind it could make a key of it and
+			// the whole input is settled.
+			name:   "a candidate the input cut short, with a separator where hexadecimal stands",
+			src:    "xxx sk-lf-0123456-",
+			retain: len("xxx sk-lf-0123456-"),
+		},
+		{
+			name:   "a candidate the input cut short, with hexadecimal where a separator stands",
+			src:    "xxx sk-lf-012345678",
+			retain: len("xxx sk-lf-012345678"),
+		},
+		{
+			name:   "a candidate the input cut short, with a character no group is written in",
+			src:    "xxx sk-lf-01234567-89ag",
+			retain: len("xxx sk-lf-01234567-89ag"),
+		},
+		{
+			name:   "the prefix alone at the end of a line",
+			src:    "LANGFUSE_SECRET_KEY=sk-lf-\n",
+			retain: len("LANGFUSE_SECRET_KEY=sk-lf-\n"),
 		},
 	}
 
@@ -746,38 +773,55 @@ func Test_langfuseSecretKeyFindBenchmarks_lineTheAnchorWasChosenAgainst(t *testi
 	}
 }
 
-func Test_isLangfuseSecretKeyBody(t *testing.T) {
-	// The count the helper is handed the characters with. The scan cuts a
-	// candidate at that count and so can never hand it anything else, which
-	// leaves the guard unreachable through Find and its reason unread: the
-	// length and the layout are checked in one place rather than the length
-	// left to a caller to have cut correctly. This is where that is driven.
+func Test_langfuseSecretKeyBodyEnd(t *testing.T) {
+	// The count the walk reads a body to. The scan hands it the whole of the
+	// input behind the prefix, so what ends a body is the count and not the
+	// length of what it was handed, and a body the end of the input cut short
+	// is read by the same layout as far as it is written: the end of the input
+	// answers only where nothing written already has.
 	tests := []struct {
 		name string
 		src  string
-		want bool
+		end  int
+		ok   bool
+		cut  bool
 	}{
 		{
 			name: "the count exactly",
 			src:  "01234567-89ab-cdef-0123-456789abcdef",
-			want: true,
-		},
-		{
-			name: "one character short of the count",
-			src:  "01234567-89ab-cdef-0123-456789abcde",
-			want: false,
+			end:  36,
+			ok:   true,
 		},
 		{
 			name: "one character past the count",
 			src:  "01234567-89ab-cdef-0123-456789abcdef0",
-			want: false,
+			end:  36,
+			ok:   true,
+		},
+		{
+			name: "one character short of the count",
+			src:  "01234567-89ab-cdef-0123-456789abcde",
+			cut:  true,
+		},
+		{
+			name: "cut short with a separator where hexadecimal stands",
+			src:  "0123456-",
+		},
+		{
+			name: "cut short with hexadecimal where a separator stands",
+			src:  "012345678",
+		},
+		{
+			name: "cut short with a character no group is written in",
+			src:  "01234567-89ag",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := isLangfuseSecretKeyBody(tt.src); got != tt.want {
-				t.Errorf("isLangfuseSecretKeyBody(%q) = %v, want %v", tt.src, got, tt.want)
+			end, ok, cut := langfuseSecretKeyBodyEnd(tt.src, 0)
+			if end != tt.end || ok != tt.ok || cut != tt.cut {
+				t.Errorf("langfuseSecretKeyBodyEnd(%q, 0) = %d, %v, %v, want %d, %v, %v", tt.src, end, ok, cut, tt.end, tt.ok, tt.cut)
 			}
 		})
 	}

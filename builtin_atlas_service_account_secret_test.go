@@ -699,7 +699,8 @@ func Test_AtlasServiceAccountSecret_aDigestBehindThePrefix(t *testing.T) {
 func Test_AtlasServiceAccountSecret_holdsASecretTheInputCutShort(t *testing.T) {
 	// The second return of Find, held to a literal offset on the two shapes
 	// builtin_scan.go names: a piece of the prefix standing at the end of the
-	// input, and a candidate the end of the input cut short.
+	// input, and a candidate the end of the input cut short while what is
+	// written of it could still be a secret.
 	tests := []struct {
 		name   string
 		src    string
@@ -729,15 +730,15 @@ func Test_AtlasServiceAccountSecret_holdsASecretTheInputCutShort(t *testing.T) {
 		{
 			// A candidate the end of the input cut short whose body already
 			// carries a character outside the alphabet, so no text carrying on
-			// from here could make it a secret. It is settled back to the
-			// candidate all the same: builtin_scan.go argues that a scan reports
-			// such a candidate rather than reading what is written of it, since
-			// telling the dead ones apart costs a second grammar kept beside the
-			// first and free to disagree with it. Nothing else here would fail
-			// if the scan started reading them.
+			// from here could make it a secret and nothing is held back.
 			name:   "a body the input cuts short, with a character no body may carry in it",
 			src:    "mdb_sa_sk_0123.56789",
-			retain: 0,
+			retain: len("mdb_sa_sk_0123.56789"),
+		},
+		{
+			name:   "a whole prefix with prose behind it",
+			src:    "secrets start mdb_sa_sk_ and go on",
+			retain: len("secrets start mdb_sa_sk_ and go on"),
 		},
 		{
 			// The identifier's kind, long enough for the prefix to be read and
@@ -880,26 +881,32 @@ func Test_atlasServiceAccountSecretChars(t *testing.T) {
 	}
 }
 
-func Test_isAtlasServiceAccountSecretBody(t *testing.T) {
+func Test_atlasServiceAccountSecretBodyEnd(t *testing.T) {
 	// The count and the alphabet together, stated over every byte rather than by
 	// example: a body is exactly atlasServiceAccountSecretBodyChars characters
-	// and each of them base64url.
+	// and each of them base64url, and a body the end of the input cut short is
+	// held only while every character written of it is one too.
 	body := strings.Repeat("a", atlasServiceAccountSecretBodyChars)
 
-	if !isAtlasServiceAccountSecretBody(body) {
-		t.Errorf("isAtlasServiceAccountSecretBody(%q) = false, want a body of %d characters to be one", body, atlasServiceAccountSecretBodyChars)
+	if end, ok, cut := atlasServiceAccountSecretBodyEnd(body, 0); !ok || cut || end != len(body) {
+		t.Errorf("atlasServiceAccountSecretBodyEnd(%q, 0) = %d, %v, %v, want a body of %d characters to be one", body, end, ok, cut, atlasServiceAccountSecretBodyChars)
 	}
-	for _, s := range []string{body[:len(body)-1], body + "a"} {
-		if isAtlasServiceAccountSecretBody(s) {
-			t.Errorf("isAtlasServiceAccountSecretBody(%q) = true, want only %d characters to be a body", s, atlasServiceAccountSecretBodyChars)
-		}
+	if end, ok, cut := atlasServiceAccountSecretBodyEnd(body+"a", 0); !ok || cut || end != len(body) {
+		t.Errorf("atlasServiceAccountSecretBodyEnd(%q, 0) = %d, %v, %v, want the body to end at %d", body+"a", end, ok, cut, atlasServiceAccountSecretBodyChars)
+	}
+	if _, ok, cut := atlasServiceAccountSecretBodyEnd(body[:len(body)-1], 0); ok || !cut {
+		t.Errorf("atlasServiceAccountSecretBodyEnd(%q, 0) = %v, %v, want a body one short of the count cut short", body[:len(body)-1], ok, cut)
 	}
 
 	for c := range 256 {
 		b := byte(c)
 		src := body[:len(body)-1] + string([]byte{b})
-		if got, want := isAtlasServiceAccountSecretBody(src), isBase64URLByte(b); got != want {
-			t.Errorf("isAtlasServiceAccountSecretBody(%q) = %v with %q in it, want %v", src, got, b, want)
+		if _, got, _ := atlasServiceAccountSecretBodyEnd(src, 0); got != isBase64URLByte(b) {
+			t.Errorf("atlasServiceAccountSecretBodyEnd(%q, 0) found a body = %v with %q in it, want %v", src, got, b, isBase64URLByte(b))
+		}
+		src = body[:len(body)-2] + string([]byte{b})
+		if _, _, got := atlasServiceAccountSecretBodyEnd(src, 0); got != isBase64URLByte(b) {
+			t.Errorf("atlasServiceAccountSecretBodyEnd(%q, 0) cut = %v with %q in it, want %v", src, got, b, isBase64URLByte(b))
 		}
 	}
 }

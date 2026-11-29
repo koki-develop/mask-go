@@ -535,18 +535,56 @@ func Test_PulumiAccessToken_settlesAWholeToken(t *testing.T) {
 }
 
 func Test_PulumiAccessToken_holdsATokenTheInputCutShort(t *testing.T) {
-	// The other side of the same decision. A candidate one character short of
-	// the count is not a token, but more text could still complete it, so the
-	// scan holds the candidate open from its own start rather than reporting
-	// the whole input settled.
-	src := "pul-0123456789abcdef0123456789abcdef0123456"
-
-	spans, retain := PulumiAccessToken().Find(src)
-	if spans != nil {
-		t.Errorf("Find(%q) = %v, want no span", src, spans)
+	// The other side of the same decision. A candidate the end of the input
+	// cut short is not a token, but while what is written of it could still be
+	// one more text could complete it, so the scan holds the candidate open
+	// from its own start rather than reporting the whole input settled. Once
+	// something written rules it out, no text carrying on from here makes it a
+	// token and nothing is held back.
+	tests := []struct {
+		name   string
+		src    string
+		retain int
+	}{
+		{
+			name:   "a body one character short of the count",
+			src:    "pul-0123456789abcdef0123456789abcdef0123456",
+			retain: 0,
+		},
+		{
+			name:   "the prefix alone",
+			src:    "pul-",
+			retain: 0,
+		},
+		{
+			name:   "a body the end of the input cut short, with a character no body may carry in it",
+			src:    "pul-0123g",
+			retain: len("pul-0123g"),
+		},
+		{
+			name:   "a body the end of the input cut short, with an uppercase character in it",
+			src:    "pul-0123A",
+			retain: len("pul-0123A"),
+		},
+		{
+			// The candidate cut short by the end of the input, held back from
+			// its own start rather than from the prose in front of it.
+			name:   "a candidate cut short held from its own start rather than further back",
+			src:    "PULUMI_ACCESS_TOKEN=pul-0123",
+			retain: 20,
+		},
 	}
-	if retain != 0 {
-		t.Errorf("Find(%q) settled from %d, want 0", src, retain)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spans, retain := PulumiAccessToken().Find(tt.src)
+			if spans != nil {
+				t.Errorf("Find(%q) = %v, want no span", tt.src, spans)
+			}
+			if retain != tt.retain {
+				t.Errorf("Find(%q) settled from %d, want %d", tt.src, retain, tt.retain)
+			}
+		})
 	}
 }
 
@@ -637,26 +675,35 @@ func Test_isPulumiAccessTokenBodyByte(t *testing.T) {
 	}
 }
 
-func Test_isPulumiAccessTokenBody(t *testing.T) {
+func Test_pulumiAccessTokenBodyEnd(t *testing.T) {
 	// The count and the character class together, stated over every byte rather
-	// than by example.
+	// than by example, and over a body the end of the input cut short as well as
+	// a whole one.
 	body := strings.Repeat("a", pulumiAccessTokenBodyChars)
 
-	if !isPulumiAccessTokenBody(body) {
-		t.Errorf("isPulumiAccessTokenBody(%q) = false, want a body of %d characters to be one", body, pulumiAccessTokenBodyChars)
+	if end, ok, cut := pulumiAccessTokenBodyEnd(body, 0); !ok || cut || end != len(body) {
+		t.Errorf("pulumiAccessTokenBodyEnd(%q, 0) = %d, %v, %v, want a body of %d characters to be one", body, end, ok, cut, pulumiAccessTokenBodyChars)
 	}
-	for _, s := range []string{body[:len(body)-1], body + "a"} {
-		if isPulumiAccessTokenBody(s) {
-			t.Errorf("isPulumiAccessTokenBody(%q) = true, want only %d characters to be a body", s, pulumiAccessTokenBodyChars)
-		}
+	if end, ok, cut := pulumiAccessTokenBodyEnd(body+"a", 0); !ok || cut || end != len(body) {
+		t.Errorf("pulumiAccessTokenBodyEnd(%q, 0) = %d, %v, %v, want the body to end at %d with the rest left unread", body+"a", end, ok, cut, len(body))
+	}
+	if _, ok, cut := pulumiAccessTokenBodyEnd(body[:len(body)-1], 0); ok || !cut {
+		t.Errorf("pulumiAccessTokenBodyEnd(%q, 0) = %v, %v, want a body one character short to be cut short", body[:len(body)-1], ok, cut)
 	}
 
 	for i := range pulumiAccessTokenBodyChars {
 		for c := range 256 {
 			b := byte(c)
+			want := isPulumiAccessTokenBodyByte(b)
 			src := body[:i] + string([]byte{b}) + body[i+1:]
-			if got, want := isPulumiAccessTokenBody(src), isPulumiAccessTokenBodyByte(b); got != want {
-				t.Errorf("isPulumiAccessTokenBody(%q) = %v with %q at %d, want %v", src, got, b, i, want)
+			if _, got, _ := pulumiAccessTokenBodyEnd(src, 0); got != want {
+				t.Errorf("pulumiAccessTokenBodyEnd(%q, 0) = %v with %q at %d, want %v", src, got, b, i, want)
+			}
+			if i+1 == len(body) {
+				continue
+			}
+			if _, _, cut := pulumiAccessTokenBodyEnd(src[:i+1], 0); cut != want {
+				t.Errorf("pulumiAccessTokenBodyEnd(%q, 0) reports cut short %v with %q at %d, want %v", src[:i+1], cut, b, i, want)
 			}
 		}
 	}

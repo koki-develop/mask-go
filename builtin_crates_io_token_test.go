@@ -514,7 +514,8 @@ func Test_CratesIOToken_aBodyWithNoPrefix(t *testing.T) {
 // Test_CratesIOToken_settlesWhatTheInputCutShort holds Find's second return to
 // the offset in front of which nothing further back can still become a token,
 // which is either a piece of an opening standing at the end of the input or a
-// candidate the end of the input cut short. What every built-in owes about
+// candidate the end of the input cut short while what is written of it could
+// still be a token of either form. What every built-in owes about
 // this offset over generated text and over the samples is driven in
 // builtins_test.go and fuzz_test.go; what is written out here is which inputs
 // of this pattern's own shape hold anything back, since nothing else names
@@ -552,6 +553,44 @@ func Test_CratesIOToken_settlesWhatTheInputCutShort(t *testing.T) {
 			name: "a Trusted Publishing body the end of the input cut short",
 			src:  "cio_tp_0123456789ab",
 			want: 0,
+		},
+		{
+			// The underscore rules out an API token, whose body carries none,
+			// and is the first character of the infix, so the candidate could
+			// still be a Trusted Publishing token and is held.
+			name: "an opening and the first character of the infix, alive in the longer form alone",
+			src:  "cio_",
+			want: 0,
+		},
+		{
+			name: "an opening and a body character, alive in the shorter form alone",
+			src:  "cio0",
+			want: 0,
+		},
+		{
+			// The underscore rules out an API token and the q standing where
+			// the infix carries a p rules out the other, so no text carrying on from here makes this a token
+			// of either form and nothing is held back.
+			name: "an opening and a piece of the infix gone wrong, dead in every form",
+			src:  "cio_tq",
+			want: len("cio_tq"),
+		},
+		{
+			name: "an opening followed by a character neither form carries there",
+			src:  "cio-",
+			want: len("cio-"),
+		},
+		{
+			// What is written of the body already carries a character no body
+			// is written with.
+			name: "an api body the input cuts short, with a character no body may carry in it",
+			src:  "cio0123 xyz",
+			want: len("cio0123 xyz"),
+		},
+		{
+			name: "a Trusted Publishing body the input cuts short, with a character no body may carry in it",
+			src:  "cio_tp_0123-xyz",
+			want: len("cio_tp_0123-xyz"),
 		},
 		{
 			// A whole API token reaching the end of the input. Nothing is

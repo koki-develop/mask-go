@@ -303,10 +303,10 @@ func telegramAuthenticationTokenIDStart(src string, sep int) (int, bool) {
 // write it out yet.
 //
 // A run already past the widest width is settled wherever it ends, the end of
-// the input included, and that is the one place this walk reads a candidate the
-// end cut short rather than giving up on it. What it reads there is the walk
-// above and nothing else — the same alphabet against the same count — so it is
-// the grammar this file already states rather than a second one kept beside it.
+// the input included: the end of the input cut that candidate short, but what is
+// written of it already rules it out. What it reads there is the walk above and
+// nothing else — the same alphabet against the same count — so it is the
+// grammar this file already states rather than a second one kept beside it.
 //
 // What that buys is the whole of a run rather than a few bytes. A colon behind
 // a number is what a log line writes in front of a message, a duration or a
@@ -337,9 +337,10 @@ func telegramAuthenticationTokenBodyEnd(src string, i int) (int, bool, bool) {
 		return 0, false, end == len(src)
 	case !telegramAuthenticationTokenBodyDecodes(src[end-1], n):
 		// The run is one of the widths and still no secret, so it is no value
-		// — but the end of the input can carry it to the other width, where
-		// the character it closes on is a different one and answers again.
-		return 0, false, end == len(src)
+		// — but the end of the input can carry it from the first width to the
+		// second, where the character it closes on is a different one and
+		// answers again. At the second width nothing can carry it further.
+		return 0, false, end == len(src) && n < telegramAuthenticationTokenBodyMax
 	default:
 		return end, true, end == len(src)
 	}

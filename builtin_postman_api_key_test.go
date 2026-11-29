@@ -457,18 +457,61 @@ func Test_PostmanAPIKey_settlesAWholeKey(t *testing.T) {
 }
 
 func Test_PostmanAPIKey_holdsAKeyTheInputCutShort(t *testing.T) {
-	// The other side of the same decision. A candidate one character short of
-	// the second segment's count is not a key, but more text could still
-	// complete it, so the scan holds the candidate open from its own start
-	// rather than reporting the whole input settled.
-	src := "PMAK-0123456789abcdef01234567-0123456789abcdef0123456789abcdef0"
-
-	spans, retain := PostmanAPIKey().Find(src)
-	if len(spans) != 0 {
-		t.Errorf("Find(%q) = %v, want no span", src, spans)
+	// The other side of the same decision. A candidate the end of the input
+	// cut short is not a key, but while what is written of it could still be
+	// one more text could complete it, so the scan holds the candidate open
+	// from its own start rather than reporting the whole input settled. Once
+	// something written rules it out, no text carrying on from here makes it a
+	// key and nothing is held back.
+	tests := []struct {
+		name   string
+		src    string
+		retain int
+	}{
+		{
+			name:   "a second segment one character short of the count",
+			src:    "PMAK-0123456789abcdef01234567-0123456789abcdef0123456789abcdef0",
+			retain: 0,
+		},
+		{
+			name:   "a first segment the end of the input cut short",
+			src:    "PMAK-0123456789",
+			retain: 0,
+		},
+		{
+			name:   "a first segment the end of the input cut short, with a character no segment may carry in it",
+			src:    "PMAK-0123_",
+			retain: len("PMAK-0123_"),
+		},
+		{
+			name:   "a first segment with no separator behind it, cut short",
+			src:    "PMAK-0123456789abcdef012345678",
+			retain: len("PMAK-0123456789abcdef012345678"),
+		},
+		{
+			name:   "a second segment the end of the input cut short, with a character no segment may carry in it",
+			src:    "PMAK-0123456789abcdef01234567-0123-",
+			retain: len("PMAK-0123456789abcdef01234567-0123-"),
+		},
+		{
+			// The candidate cut short by the end of the input, held back from
+			// its own start rather than from the prose in front of it.
+			name:   "a candidate cut short held from its own start rather than further back",
+			src:    "POSTMAN_API_KEY=PMAK-0123",
+			retain: 16,
+		},
 	}
-	if retain != 0 {
-		t.Errorf("Find(%q) settled from %d, want 0", src, retain)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spans, retain := PostmanAPIKey().Find(tt.src)
+			if len(spans) != 0 {
+				t.Errorf("Find(%q) = %v, want no span", tt.src, spans)
+			}
+			if retain != tt.retain {
+				t.Errorf("Find(%q) settled from %d, want %d", tt.src, retain, tt.retain)
+			}
+		})
 	}
 }
 

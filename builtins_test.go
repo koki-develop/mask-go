@@ -1988,20 +1988,39 @@ func Test_builtins_settleWhatIsNoValue(t *testing.T) {
 	// goes out redacted — so a scan pinned by text that will never become a
 	// value turns a log into asterisks.
 	//
-	// Every prefix of every sample is followed here by ordinary lines. Whatever
-	// a scan made of the prefix, a line break closes every run and a line of
-	// prose is no line of any value, so nothing in the prefix reaches through
-	// them and the whole of the input is settled.
-	tail := "\n" + strings.Repeat("a line of prose, and nothing else at all\n", 40)
+	// Every prefix of every sample and every anchor is followed here by
+	// ordinary lines. Whatever a scan made of the prefix, a space or a line
+	// break closes every run and a line of prose is no line of any value, so
+	// nothing in the prefix reaches through them and the whole of the input is
+	// settled.
+	//
+	// The tails differ in length, and that is what they are for. Forty lines of
+	// prose are longer than any candidate, so a candidate opening in front of
+	// them is decided in the whole of what it was handed. A line of one
+	// character is shorter than most bodies, so the end of the input falls where
+	// a candidate opening in front of it would still be reading its body — yet
+	// what is written of it already carries a line break, and with it no value.
+	// A scan holding such a candidate rather than reading what is written of it
+	// holds a stream on a line that can never become one, which builtin_scan.go
+	// says the cost of. That tail comes twice, opening once on a line break and
+	// once on a space, so that a scan turning a candidate away at a line break
+	// alone, rather than at whatever its alphabet does not hold, fails here
+	// all the same.
+	tails := []string{
+		"\n" + strings.Repeat("a line of prose, and nothing else at all\n", 40),
+		"\n!\n",
+		" !\n!\n",
+	}
 	for _, b := range builtinPatterns {
 		t.Run(b.name, func(t *testing.T) {
 			p := b.pattern()
-			for _, sample := range b.samples {
-				for i := range len(sample) + 1 {
-					src := sample[:i] + tail
-					if _, retain := p.Find(src); retain != len(src) {
-						t.Errorf("Find(%q + %d lines of prose) settled %d of %d",
-							sample[:i], 40, retain, len(src))
+			for _, input := range append(append([]string{}, b.samples...), b.anchors...) {
+				for i := range len(input) + 1 {
+					for _, tail := range tails {
+						src := input[:i] + tail
+						if _, retain := p.Find(src); retain != len(src) {
+							t.Errorf("Find(%q + %q) settled %d of %d", input[:i], tail, retain, len(src))
+						}
 					}
 				}
 			}
@@ -2011,16 +2030,16 @@ func Test_builtins_settleWhatIsNoValue(t *testing.T) {
 
 func Test_builtins_holdNoFurtherBackThanTheCutCandidate(t *testing.T) {
 	// The direction Test_builtins_settleWhatIsNoValue cannot reach. That test
-	// follows every prefix with lines of prose, so its inputs never end inside
-	// a candidate and the branch a scan takes when they do — builtin_scan.go
-	// argues there that a scan gives up on such a candidate rather than reading
-	// what is written of it — runs in none of its cases. Here the prefix is the
-	// end of the input, which is what puts that branch under a test at all.
+	// follows every prefix with ordinary lines, so its inputs never end
+	// inside a candidate and the branch a scan takes when they do — holding a
+	// candidate whose written part could still open a value, as builtin_scan.go
+	// says — runs in none of its cases. Here the prefix is the end of the input,
+	// which is what puts that branch under a test at all.
 	//
-	// What a scan may give up on there is the candidate the end cut short. The
+	// What a scan may hold there is the candidate the end cut short. The
 	// text in front of it was settled before that candidate opened, and no
 	// continuation reaches back over a line break to change it, so a scan
-	// pinned in front of that candidate gave up on more than the end took from
+	// pinned in front of that candidate held more than the end took from
 	// it — and a stream would hold, and at its limit redact, text that was
 	// never part of any candidate.
 	//
@@ -2029,8 +2048,8 @@ func Test_builtins_holdNoFurtherBackThanTheCutCandidate(t *testing.T) {
 	// written in front of it, so behind the prose it opens one exactly where
 	// the prose ends. A sample cannot say that. Most carry a lead-in — an
 	// environment variable name, a word the value is written against — and a
-	// candidate opening inside one and failing is a candidate the scan may
-	// give up on as well, so the two are driven here under bounds of different
+	// candidate opening inside one that the end cuts short is one the scan may
+	// hold as well, so the two are driven here under bounds of different
 	// strength rather than under one that is wrong for the samples or toothless
 	// for the anchors.
 	prose := "a line of prose, and nothing else at all\n"
@@ -2051,8 +2070,8 @@ func Test_builtins_holdNoFurtherBackThanTheCutCandidate(t *testing.T) {
 			}
 
 			// And the half of it a sample can be held to, over the bodies an
-			// anchor is too short to reach: whatever the scan gave up on, it
-			// was not text a line break had closed.
+			// anchor is too short to reach: whatever the scan held, it was not
+			// text a line break had closed.
 			for _, sample := range b.samples {
 				for i := range len(sample) + 1 {
 					src := prose + sample[:i]

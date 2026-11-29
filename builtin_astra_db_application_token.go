@@ -140,10 +140,11 @@ func AstraDBApplicationToken() Pattern { return astraDBApplicationToken }
 // open against inside the first is that divider, and what stands in front of it
 // is then the prefix. So a scan consuming its match would step over such a
 // token, which Test_AstraDBApplicationToken_aTokenBeginningInsideAnother writes
-// out — and a token reported whole can leave the input unsettled from the
-// candidate that opened inside it, which is the cut candidate of
-// builtin_scan.go rather than a third shape and is what the last case of
-// Test_AstraDBApplicationToken_holdsATokenTheInputCutShort states.
+// out. A candidate opened inside a token reported whole runs past the end of
+// it, and so past the end of an input that token closes, but it is not held
+// there: it reads its own divider from the outer token's secret, which carries
+// no colon, so what is written of it already turns it away. The last case of
+// Test_AstraDBApplicationToken_holdsATokenTheInputCutShort states that.
 //
 // What rules out a quadratic input is the count being a count: a candidate
 // reads at most astraDBApplicationTokenChars bytes and stops, whatever the run
@@ -213,18 +214,18 @@ var astraDBApplicationToken = newBuiltin("astra-db-application-token", &astraDBA
 			continue
 		}
 
-		body := start + len(astraDBApplicationTokenPrefix)
-		end := body + astraDBApplicationTokenBodyChars
-		if end > len(src) {
-			// The input ends inside this candidate, so the counts and the colon
-			// between the halves — which are the whole of what tells a token
-			// from anything else written behind the prefix — cannot be read
-			// here. The text from the candidate's start is held back until the
-			// rest of it arrives.
+		end, ok, cut := astraDBApplicationTokenBodyEnd(src, start+len(astraDBApplicationTokenPrefix))
+		if cut {
+			// The input ends inside this candidate with nothing written yet
+			// that rules it out, so the counts and the colon between the
+			// halves — which are the whole of what tells a token from anything
+			// else written behind the prefix — cannot all be read here. The
+			// text from the candidate's start is held back until the rest of
+			// it arrives.
 			retain = min(retain, start)
 			continue
 		}
-		if isAstraDBApplicationTokenBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -272,17 +273,33 @@ const (
 	astraDBApplicationTokenChars = len(astraDBApplicationTokenPrefix) + astraDBApplicationTokenBodyChars
 )
 
-// isAstraDBApplicationTokenBody reports whether s is everything behind the
-// prefix of a token: the client identifier, the divider, and the secret.
+// astraDBApplicationTokenBodyEnd returns where everything behind the prefix of
+// a token standing at i in src ends, whether it stands there at all, and
+// whether the end of the input is what answered that. That is the client
+// identifier, the divider, and the secret, each to its count.
 //
-// The divider is compared before either half is walked, since it is one test
-// against as many as eighty-eight, and it is where a candidate that is no token
-// most often parts from one — a run of the body's alphabet carries no colon at
-// all.
-func isAstraDBApplicationTokenBody(s string) bool {
-	return s[astraDBApplicationTokenClientIDChars] == astraDBApplicationTokenDivider &&
-		isAstraDBApplicationTokenRun(s[:astraDBApplicationTokenClientIDChars]) &&
-		isAstraDBApplicationTokenRun(s[astraDBApplicationTokenClientIDChars+1:])
+// A body the end of the input cut short is read by the same tests as a whole
+// one, as far as it is written: the end of the input answers only where
+// nothing written already has. The divider is compared before either half is
+// walked, wherever it is written, since it is one test against as many as
+// eighty-eight, and it is where a candidate that is no token most often parts
+// from one — a run of the body's alphabet carries no colon at all.
+func astraDBApplicationTokenBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + astraDBApplicationTokenBodyChars
+	s := src[i:min(end, len(src))]
+	if len(s) > astraDBApplicationTokenClientIDChars {
+		if s[astraDBApplicationTokenClientIDChars] != astraDBApplicationTokenDivider ||
+			!isAstraDBApplicationTokenRun(s[:astraDBApplicationTokenClientIDChars]) ||
+			!isAstraDBApplicationTokenRun(s[astraDBApplicationTokenClientIDChars+1:]) {
+			return 0, false, false
+		}
+	} else if !isAstraDBApplicationTokenRun(s) {
+		return 0, false, false
+	}
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // isAstraDBApplicationTokenRun reports whether the whole of s is written in the

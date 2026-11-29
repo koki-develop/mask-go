@@ -187,16 +187,16 @@ var sonarQubeToken = newBuiltin("sonarqube-token", &sonarQubeTokenTail, func(src
 			continue
 		}
 
-		body := start + sonarQubeTokenPrefixChars
-		end := start + sonarQubeTokenChars
-		if end > len(src) {
-			// The input ends inside the body, and the count behind the prefix
-			// is the whole of what tells a token from any other run written
+		end, ok, cut := sonarQubeTokenBodyEnd(src, start+sonarQubeTokenPrefixChars)
+		if cut {
+			// The input ends inside the body with every character written so
+			// far one a body is written in, and the count behind the prefix is
+			// the whole of what tells a token from any other run written
 			// there.
 			retain = min(retain, start)
 			continue
 		}
-		if isSonarQubeTokenBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -276,22 +276,30 @@ func opensSonarQubeToken(s string) bool {
 	return slices.Contains(sonarQubeTokenPrefixes, s[:sonarQubeTokenPrefixChars])
 }
 
-// isSonarQubeTokenBody reports whether s is the body of a token: exactly
-// sonarQubeTokenBodyChars characters, all of them hexadecimal.
+// sonarQubeTokenBodyEnd returns where the body standing at i in src ends,
+// whether one stands there at all, and whether the end of the input is what
+// answered that. A body is exactly sonarQubeTokenBodyChars characters, all of
+// them hexadecimal.
 //
-// It is handed the count as well as the characters so that the two are checked
+// The count is kept here as well as the characters so that the two are checked
 // in one place rather than the count being left to the caller to have cut
-// correctly.
-func isSonarQubeTokenBody(s string) bool {
-	if len(s) != sonarQubeTokenBodyChars {
-		return false
+// correctly, and so that a body the end of the input cut short is read over the
+// same alphabet as a whole one: the end of the input answers only where no
+// character written already has.
+func sonarQubeTokenBodyEnd(src string, i int) (int, bool, bool) {
+	s := src[i:]
+	if len(s) > sonarQubeTokenBodyChars {
+		s = s[:sonarQubeTokenBodyChars]
 	}
-	for i := range len(s) {
-		if !isSonarQubeTokenBodyByte(s[i]) {
-			return false
+	for j := range len(s) {
+		if !isSonarQubeTokenBodyByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if len(s) < sonarQubeTokenBodyChars {
+		return 0, false, true
+	}
+	return i + sonarQubeTokenBodyChars, true, false
 }
 
 // isSonarQubeTokenBodyByte reports whether c is a lowercase hexadecimal digit,

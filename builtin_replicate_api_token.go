@@ -182,15 +182,15 @@ var replicateAPIToken = newBuiltin("replicate-api-token", &replicateAPITokenTail
 			continue
 		}
 
-		body := start + len(replicateAPITokenPrefix)
-		end := start + replicateAPITokenChars
-		if end > len(src) {
-			// The input ends inside the body, and the count is the whole of
-			// what tells a token from any other run written behind the prefix.
+		end, ok, cut := replicateAPITokenBodyEnd(src, start+len(replicateAPITokenPrefix))
+		if cut {
+			// The input ends inside the body with nothing written yet that
+			// rules it out, and the count is the whole of what tells a token
+			// from any other run written behind the prefix.
 			retain = min(retain, start)
 			continue
 		}
-		if isReplicateAPITokenBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -225,22 +225,28 @@ const (
 	replicateAPITokenChars = len(replicateAPITokenPrefix) + replicateAPITokenBodyChars
 )
 
-// isReplicateAPITokenBody reports whether s is everything behind the prefix of
-// a token: exactly replicateAPITokenBodyChars letters and digits.
+// replicateAPITokenBodyEnd returns where everything behind the prefix of a
+// token standing at i in src ends, whether it stands there at all, and whether
+// the end of the input is what answered that. That is exactly
+// replicateAPITokenBodyChars letters and digits.
 //
-// It is handed the count as well as the characters so that the two are checked
+// The count is kept here as well as the characters so that the two are checked
 // in one place rather than the count being left to the caller to have cut
-// correctly.
-func isReplicateAPITokenBody(s string) bool {
-	if len(s) != replicateAPITokenBodyChars {
-		return false
-	}
-	for i := range len(s) {
-		if !isBase62Byte(s[i]) {
-			return false
+// correctly, and so that a body the end of the input cut short is read by the
+// same test as a whole one, as far as it is written: the end of the input
+// answers only where nothing written already has.
+func replicateAPITokenBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + replicateAPITokenBodyChars
+	s := src[i:min(end, len(src))]
+	for j := range len(s) {
+		if !isBase62Byte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // replicateAPITokenTail is what the scan settles the tail of its input by.

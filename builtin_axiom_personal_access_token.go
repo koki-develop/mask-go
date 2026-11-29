@@ -193,15 +193,15 @@ var axiomPersonalAccessToken = newBuiltin("axiom-personal-access-token", &axiomP
 			continue
 		}
 
-		body := start + len(axiomPersonalAccessTokenPrefix)
-		end := start + axiomPersonalAccessTokenChars
-		if end > len(src) {
-			// The input ends inside the body, and the layout is the whole of
+		end, ok, cut := axiomTokenBodyEnd(src, start+len(axiomPersonalAccessTokenPrefix))
+		if cut {
+			// The input ends inside the body with everything written so far
+			// standing where the layout puts it, and the layout is the whole of
 			// what tells a token from any other run written behind the prefix.
 			retain = min(retain, start)
 			continue
 		}
-		if isAxiomTokenBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -253,9 +253,11 @@ const (
 // scan cuts by from disagreeing.
 var axiomTokenGroups = [...]int{8, 4, 4, 4, 12}
 
-// isAxiomTokenBody reports whether s is everything behind the prefix of a
-// token: a UUID, which is axiomTokenGroups written in hexadecimal with a
-// separator between each pair of groups.
+// axiomTokenBodyEnd returns where everything behind the prefix of a token
+// standing at i in src ends, whether it stands there at all, and whether the
+// end of the input is what answered that. That is a UUID, which is
+// axiomTokenGroups written in hexadecimal with a separator between each pair of
+// groups.
 //
 // This and the three declarations above are named for the vendor rather than
 // for either kind of token, and both scans call them. The rationale above says
@@ -268,29 +270,31 @@ var axiomTokenGroups = [...]int{8, 4, 4, 4, 12}
 // because a list of positions is a second statement of the layout that can come
 // to disagree with the count the scan cuts by.
 //
-// It is handed the count as well as the characters so that the two are checked
+// The count is kept here as well as the characters so that the two are checked
 // in one place rather than the count being left to the caller to have cut
-// correctly.
-func isAxiomTokenBody(s string) bool {
-	if len(s) != axiomTokenBodyChars {
-		return false
-	}
-	i := 0
+// correctly, and so that a body the end of the input cut short is read against
+// the same layout as a whole one, as far as it is written: the end of the input
+// answers only where nothing written already has.
+func axiomTokenBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + axiomTokenBodyChars
+	stop := min(end, len(src))
 	for g, width := range axiomTokenGroups {
-		if g > 0 {
-			if s[i] != axiomTokenSeparator {
-				return false
+		if g > 0 && i < stop {
+			if src[i] != axiomTokenSeparator {
+				return 0, false, false
 			}
 			i++
 		}
-		for range width {
-			if !isAxiomTokenHexByte(s[i]) {
-				return false
+		for groupEnd := min(i+width, stop); i < groupEnd; i++ {
+			if !isAxiomTokenHexByte(src[i]) {
+				return 0, false, false
 			}
-			i++
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // isAxiomTokenHexByte reports whether c is a hexadecimal digit, which is what
@@ -301,7 +305,7 @@ func isAxiomTokenBody(s string) bool {
 // credential, and what the wider reading admits besides is a shape nobody issues.
 //
 // Both scans read it, and it stays here all the same, for the reason given on
-// isAxiomTokenBody above: what it states is one vendor's format rather than
+// axiomTokenBodyEnd above: what it states is one vendor's format rather than
 // something a third pattern could come to need. Every hexadecimal run this
 // package reads keeps its own test for the reason its own file gives — one
 // admits either case where another admits lowercase alone — and a test in

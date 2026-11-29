@@ -594,8 +594,9 @@ func Test_DubAPIKey_theOtherPrefixes(t *testing.T) {
 
 // Test_DubAPIKey_holdsAKeyTheInputCutShort states, with a literal number, what
 // the second return of Find settles: a piece of the prefix standing at the end
-// of the input, a candidate the end of the input cut short, and a whole match
-// with nothing left unsettled behind it.
+// of the input, a candidate the end of the input cut short while what is
+// written of it could still be a key, and a whole match with nothing left
+// unsettled behind it.
 func Test_DubAPIKey_holdsAKeyTheInputCutShort(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -625,15 +626,28 @@ func Test_DubAPIKey_holdsAKeyTheInputCutShort(t *testing.T) {
 			retain: 0,
 		},
 		{
+			name:   "the prefix alone at the end of the input",
+			src:    "dub_",
+			retain: 0,
+		},
+		{
+			// What is written of the body already carries a character no body
+			// is written with, so no text carrying on from here makes this a
+			// key and nothing is held back.
+			name:   "a body the input cuts short, with a character no body may carry in it",
+			src:    "see dub_ keys",
+			retain: len("see dub_ keys"),
+		},
+		{
 			// The snake_case name the rationale says the underscore turns away,
 			// written long enough for the body test to be reached. Settled to
-			// the end says the name was read and rejected; the short form of
-			// the same name settles at the candidate instead, since the input
-			// runs out before the count and the scan gives up on it rather than
-			// reading what is written of it. Only the long form tells the
-			// underscore's rejection from that truncation, which is why the
-			// number is stated here rather than left to the case in
-			// Test_DubAPIKey_noMatch.
+			// the end says the name was read and rejected, and the short form
+			// of the same name below is settled to the end as well: the
+			// underscore that ends its body is written before the input runs
+			// out, so the scan reads it there rather than holding the
+			// candidate for a count it can no longer meet. The number is stated
+			// here rather than left to the case in Test_DubAPIKey_noMatch, which
+			// reports spans alone.
 			name:   "a snake_case name long enough to be rejected rather than cut short",
 			src:    "overdub_gain_factor_in_the_mixdown_settings = 2",
 			retain: len("overdub_gain_factor_in_the_mixdown_settings = 2"),
@@ -641,7 +655,7 @@ func Test_DubAPIKey_holdsAKeyTheInputCutShort(t *testing.T) {
 		{
 			name:   "the same name cut short of the count",
 			src:    "overdub_gain_factor",
-			retain: len("over"),
+			retain: len("overdub_gain_factor"),
 		},
 		{
 			// A whole key with more text after it, ending in a byte that opens
@@ -757,26 +771,32 @@ func Test_dubAPIKeyChars(t *testing.T) {
 	}
 }
 
-func Test_isDubAPIKeyBody(t *testing.T) {
+func Test_dubAPIKeyBodyEnd(t *testing.T) {
 	// The count and the alphabet together, stated over every byte rather than
 	// by example: a body is exactly dubAPIKeyBodyChars characters and each of
-	// them base62.
+	// them base62, and a body the end of the input cut short is held only while
+	// every character written of it is.
 	body := strings.Repeat("a", dubAPIKeyBodyChars)
 
-	if !isDubAPIKeyBody(body) {
-		t.Errorf("isDubAPIKeyBody(%q) = false, want a body of %d characters to be one", body, dubAPIKeyBodyChars)
+	if end, ok, cut := dubAPIKeyBodyEnd(body, 0); end != dubAPIKeyBodyChars || !ok || cut {
+		t.Errorf("dubAPIKeyBodyEnd(%q) = %d, %v, %v, want a body of %d characters to be one", body, end, ok, cut, dubAPIKeyBodyChars)
 	}
-	for _, s := range []string{body[:len(body)-1], body + "a"} {
-		if isDubAPIKeyBody(s) {
-			t.Errorf("isDubAPIKeyBody(%q) = true, want only %d characters to be a body", s, dubAPIKeyBodyChars)
-		}
+	if end, ok, cut := dubAPIKeyBodyEnd(body+"a", 0); end != dubAPIKeyBodyChars || !ok || cut {
+		t.Errorf("dubAPIKeyBodyEnd(%q) = %d, %v, %v, want the body to end at %d with the rest behind it", body+"a", end, ok, cut, dubAPIKeyBodyChars)
+	}
+	if _, ok, cut := dubAPIKeyBodyEnd(body[:len(body)-1], 0); ok || !cut {
+		t.Errorf("dubAPIKeyBodyEnd(%q) = %v, %v, want a body one character short to be cut", body[:len(body)-1], ok, cut)
 	}
 
 	for c := range 256 {
 		b := byte(c)
 		src := body[:len(body)-1] + string([]byte{b})
-		if got, want := isDubAPIKeyBody(src), isBase62Byte(b); got != want {
-			t.Errorf("isDubAPIKeyBody(%q) = %v with %q in it, want %v", src, got, b, want)
+		if _, ok, _ := dubAPIKeyBodyEnd(src, 0); ok != isBase62Byte(b) {
+			t.Errorf("dubAPIKeyBodyEnd(%q) is a body = %v with %q in it, want %v", src, ok, b, isBase62Byte(b))
+		}
+		src = body[:len(body)/2] + string([]byte{b})
+		if _, ok, cut := dubAPIKeyBodyEnd(src, 0); ok || cut != isBase62Byte(b) {
+			t.Errorf("dubAPIKeyBodyEnd(%q) = %v, %v with %q in it, want no body, cut %v", src, ok, cut, b, isBase62Byte(b))
 		}
 	}
 }

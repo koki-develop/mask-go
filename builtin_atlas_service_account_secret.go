@@ -243,15 +243,15 @@ var atlasServiceAccountSecret = newBuiltin("atlas-service-account-secret", &atla
 			continue
 		}
 
-		body := start + atlasServiceAccountSecretPrefixChars
-		end := start + atlasServiceAccountSecretChars
-		if end > len(src) {
-			// The input ends inside the body, and the count is the whole of
-			// what tells a secret from any other run written behind the prefix.
+		end, ok, cut := atlasServiceAccountSecretBodyEnd(src, start+atlasServiceAccountSecretPrefixChars)
+		if cut {
+			// The input ends inside the body with every character written so
+			// far one a body is written in, and the count is the whole of what
+			// tells a secret from any other run written behind the prefix.
 			retain = min(retain, start)
 			continue
 		}
-		if isAtlasServiceAccountSecretBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -283,23 +283,29 @@ const (
 	atlasServiceAccountSecretChars       = atlasServiceAccountSecretPrefixChars + atlasServiceAccountSecretBodyChars
 )
 
-// isAtlasServiceAccountSecretBody reports whether s is the body of a secret:
-// exactly atlasServiceAccountSecretBodyChars characters, all of them in the
-// alphabet a body is written in.
+// atlasServiceAccountSecretBodyEnd returns where the body of a secret standing
+// at i in src ends, whether one stands there at all, and whether the end of the
+// input is what answered that. A body is exactly
+// atlasServiceAccountSecretBodyChars characters, all of them in the alphabet a
+// body is written in.
 //
-// It is handed the count as well as the characters so that the two are checked
+// The count is kept here as well as the characters so that the two are checked
 // in one place rather than the count being left to the caller to have cut
-// correctly.
-func isAtlasServiceAccountSecretBody(s string) bool {
-	if len(s) != atlasServiceAccountSecretBodyChars {
-		return false
-	}
-	for i := range len(s) {
-		if !isBase64URLByte(s[i]) {
-			return false
+// correctly, and so that a body the end of the input cut short is read over the
+// same alphabet as a whole one: the end of the input answers only where no
+// character written already has.
+func atlasServiceAccountSecretBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + atlasServiceAccountSecretBodyChars
+	s := src[i:min(end, len(src))]
+	for j := range len(s) {
+		if !isBase64URLByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // atlasServiceAccountSecretTail is what the scan settles the tail of its input

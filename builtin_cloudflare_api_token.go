@@ -248,15 +248,15 @@ var cloudflareAPIToken = newBuiltin("cloudflare-api-token", &cloudflareAPITokenT
 			continue
 		}
 
-		body := start + prefix
-		end := body + cloudflareCredentialBodyChars
-		if end > len(src) {
-			// The input ends inside the body, so the checksum that tells this
-			// candidate from a hexadecimal word is not here yet.
+		end, ok, cut := cloudflareCredentialBodyEnd(src, start+prefix)
+		if cut {
+			// The input ends inside the body with nothing written yet that
+			// rules it out, so the checksum that tells this candidate from a
+			// hexadecimal word is not here yet.
 			retain = min(retain, start)
 			continue
 		}
-		if isCloudflareCredentialBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -340,10 +340,11 @@ func cloudflareAPITokenPrefixAt(src string, i int) int {
 	return 0
 }
 
-// isCloudflareCredentialBody reports whether s is everything behind the prefix
-// of a Cloudflare credential: exactly cloudflareCredentialSecretChars
-// characters of the secret's alphabet, and exactly
-// cloudflareCredentialChecksumChars hexadecimal digits behind them.
+// cloudflareCredentialBodyEnd returns where everything behind the prefix of a
+// Cloudflare credential standing at i in src ends, whether it stands there at
+// all, and whether the end of the input is what answered that. That is exactly
+// cloudflareCredentialSecretChars characters of the secret's alphabet, and
+// exactly cloudflareCredentialChecksumChars hexadecimal digits behind them.
 //
 // It is named for the vendor rather than for the token because the scan in
 // builtin_cloudflare_api_key.go reads it too. The body is the half of the
@@ -351,27 +352,33 @@ func cloudflareAPITokenPrefixAt(src string, i int) int {
 // the key's prefix is a copy that could come to disagree with this one while
 // both scans went on passing.
 //
-// It is handed the counts as well as the characters so that they are checked in
-// one place rather than left to the caller to have cut correctly. The secret is
-// walked before the checksum because that is where a candidate that is not a
-// credential usually stops: the character straight behind a prefix is the one
-// most text written this way fails on, and reaching the checksum at all means
-// forty letters and digits have already been read.
-func isCloudflareCredentialBody(s string) bool {
-	if len(s) != cloudflareCredentialBodyChars {
-		return false
-	}
-	for i := range cloudflareCredentialSecretChars {
-		if !isBase62Byte(s[i]) {
-			return false
+// The counts are kept here as well as the characters so that they are checked
+// in one place rather than left to the caller to have cut correctly, and so
+// that a body the end of the input cut short is read by the same tests as a
+// whole one, as far as it is written: the end of the input answers only where
+// nothing written already has. The checksum is not verified, so nothing here
+// needs the whole of a body to rule one out. The secret is walked before the
+// checksum because that is where a candidate that is not a credential usually
+// stops: the character straight behind a prefix is the one most text written
+// this way fails on, and reaching the checksum at all means forty letters and
+// digits have already been read.
+func cloudflareCredentialBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + cloudflareCredentialBodyChars
+	s := src[i:min(end, len(src))]
+	for j := range min(len(s), cloudflareCredentialSecretChars) {
+		if !isBase62Byte(s[j]) {
+			return 0, false, false
 		}
 	}
-	for i := cloudflareCredentialSecretChars; i < len(s); i++ {
-		if !isCloudflareCredentialChecksumByte(s[i]) {
-			return false
+	for j := cloudflareCredentialSecretChars; j < len(s); j++ {
+		if !isCloudflareCredentialChecksumByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // isCloudflareCredentialChecksumByte reports whether c is a hexadecimal digit,

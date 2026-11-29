@@ -210,20 +210,22 @@ var sentryAuthToken = newBuiltin("sentry-auth-token", &sentryAuthTokenTail, func
 		}
 
 		var (
-			end  int
-			ok   bool
-			open bool
+			end int
+			ok  bool
+			cut bool
 		)
 		if kind := src[body-2]; kind == sentryAuthTokenOrgKind {
-			end, ok, open = sentryAuthTokenOrgEnd(src, body)
+			end, ok, cut = sentryAuthTokenOrgEnd(src, body)
 		} else if strings.IndexByte(sentryAuthTokenHexKinds, kind) >= 0 {
-			end, ok, open = sentryAuthTokenHexEnd(src, body)
+			end, ok, cut = sentryAuthTokenHexEnd(src, body)
 		}
-		if open {
-			// The input ends inside the body, so the count that tells this
-			// candidate from a digest, or the separator that divides a payload
-			// from its secret, has not arrived.
+		if cut {
+			// The input ends inside the body with nothing written yet that
+			// rules it out, so the count that tells this candidate from a
+			// digest, or the separator that divides a payload from its secret,
+			// has not arrived.
 			retain = min(retain, start)
+			continue
 		}
 		if ok {
 			spans = append(spans, Span{Start: start, End: end})
@@ -318,29 +320,32 @@ const (
 )
 
 // sentryAuthTokenHexEnd returns where the token whose hexadecimal body begins
-// at body in src ends, and whether one is written there.
+// at body in src ends, whether one is written there, and whether the end of
+// the input is what answered that.
 //
 // The count is exact, so the body is read to it and no further: a run longer
 // than sentryAuthTokenHexChars is a token and what is written after it.
-// It reports whether saying no was the end of the input speaking rather than
-// the text: a body the input cut short is one more text may complete, where a
-// body carrying a character no body is written with is no body whatever
-// follows.
+// A body the input cut short is read over the same alphabet as a whole one, as
+// far as it is written: it is one more text may complete only while every
+// character written is one a body is written with, where a body carrying any
+// other character is no body whatever follows.
 func sentryAuthTokenHexEnd(src string, body int) (int, bool, bool) {
 	end := body + sentryAuthTokenHexChars
-	if end > len(src) {
-		return 0, false, true
-	}
-	for i := body; i < end; i++ {
-		if !isSentryAuthTokenHexByte(src[i]) {
+	s := src[body:min(end, len(src))]
+	for i := range len(s) {
+		if !isSentryAuthTokenHexByte(s[i]) {
 			return 0, false, false
 		}
+	}
+	if end > len(src) {
+		return 0, false, true
 	}
 	return end, true, false
 }
 
 // sentryAuthTokenOrgEnd returns where the organization token whose payload
-// begins at body in src ends, and whether one is written there.
+// begins at body in src ends, whether one is written there, and whether the end
+// of the input is what answered that.
 //
 // The payload is read as far as the alphabet runs and then over the padding it
 // may close with, which is where it ends whatever stands after it: the
@@ -348,23 +353,39 @@ func sentryAuthTokenHexEnd(src string, body int) (int, bool, bool) {
 // it wants than stop short of it. What is asked of the length is base64's own
 // group, so a payload Sentry could not have written is turned away before the
 // separator is looked for at all.
-// It reports whether saying no was the end of the input speaking, as
-// sentryAuthTokenHexEnd does. A payload reaching the end of the input is asked
-// about before its length is, since a payload that goes on has no length yet:
-// what the group rules out is a payload Sentry could not have written, and one
-// the input cut short is not that.
+//
+// A payload reaching the end of the input is asked about before its length is,
+// since a payload that goes on has no length yet: what the group rules out is a
+// payload Sentry could not have written, and one the input cut short is that
+// only once its length can no longer reach the group. A payload with no padding
+// written yet can still grow by any count; padding closes the run, so a payload
+// ending in it can grow only by the padding still allowed, and one whose length
+// reaches the group with none of that is turned away where it stands. A secret
+// the input cut short is read over its alphabet as far as it is written, as a
+// whole one is.
 func sentryAuthTokenOrgEnd(src string, body int) (int, bool, bool) {
 	i := body
 	for i < len(src) && isSentryAuthTokenBase64Byte(src[i]) {
 		i++
 	}
-	for pad := 0; pad < sentryAuthTokenPaddingMax && i < len(src) && src[i] == sentryAuthTokenPadding; pad++ {
+	pad := 0
+	for pad < sentryAuthTokenPaddingMax && i < len(src) && src[i] == sentryAuthTokenPadding {
 		i++
+		pad++
 	}
+	n := i - body
 	if i == len(src) {
-		return 0, false, true
+		if pad == 0 {
+			return 0, false, true
+		}
+		for more := n; more <= n+sentryAuthTokenPaddingMax-pad; more++ {
+			if more%sentryAuthTokenPayloadGroup == 0 {
+				return 0, false, true
+			}
+		}
+		return 0, false, false
 	}
-	if n := i - body; n == 0 || n%sentryAuthTokenPayloadGroup != 0 {
+	if n == 0 || n%sentryAuthTokenPayloadGroup != 0 {
 		return 0, false, false
 	}
 	if src[i] != sentryAuthTokenSeparator {
@@ -373,13 +394,14 @@ func sentryAuthTokenOrgEnd(src string, body int) (int, bool, bool) {
 
 	secret := i + 1
 	end := secret + sentryAuthTokenSecretChars
-	if end > len(src) {
-		return 0, false, true
-	}
-	for j := secret; j < end; j++ {
-		if !isSentryAuthTokenBase64Byte(src[j]) {
+	s := src[secret:min(end, len(src))]
+	for j := range len(s) {
+		if !isSentryAuthTokenBase64Byte(s[j]) {
 			return 0, false, false
 		}
+	}
+	if end > len(src) {
+		return 0, false, true
 	}
 	return end, true, false
 }

@@ -141,7 +141,12 @@ func SupabaseAccessToken() Pattern { return supabaseAccessToken }
 // take the marker wherever it stands rather than trying the shorter reading
 // after the longer one failed: oauth_ opens with a character no body is written
 // with, so a candidate carrying the marker has a letter where the shorter
-// reading needs a digit. Test_supabaseAccessTokenOAuthMarker holds it.
+// reading needs a digit. Test_supabaseAccessTokenOAuthMarker holds it. A
+// candidate the end of the input cut inside the marker, or right behind the
+// prefix, has not yet chosen between the two: what the shorter reading makes of
+// the letters written there, the longer one may still read, so the scan holds
+// it as it holds a body cut short rather than turning it away by the shorter
+// reading alone.
 //
 // The scan keeps no cursor and needs none: a candidate reads at most fifty
 // bytes and stops, which bounds what it reads with no state to be wrong about
@@ -234,6 +239,12 @@ var supabaseAccessToken = newBuiltin("supabase-access-token", &supabaseAccessTok
 		secret := start + len(supabaseAccessTokenPrefix)
 		if strings.HasPrefix(src[secret:], supabaseAccessTokenOAuthMarker) {
 			secret += len(supabaseAccessTokenOAuthMarker)
+		} else if strings.HasPrefix(supabaseAccessTokenOAuthMarker, src[secret:]) {
+			// The input ends inside the marker, or right behind the prefix,
+			// so the form carrying the marker could still read what is
+			// written whatever the other form makes of it.
+			retain = min(retain, start)
+			continue
 		}
 
 		// A candidate that carries the prefix resumes at the first position a
@@ -246,15 +257,15 @@ var supabaseAccessToken = newBuiltin("supabase-access-token", &supabaseAccessTok
 		// a line of such tokens is walked twice over.
 		offset = secret + supabaseAccessTokenAnchorIndex
 
-		end := secret + supabaseAccessTokenSecretChars
-		if end > len(src) {
-			// The input ends inside the secret, and the marker in front of it
-			// may be cut short as well: neither the count nor which kind of
-			// token this is can be taken here.
+		end, ok, cut := supabaseAccessTokenSecretEnd(src, secret)
+		if cut {
+			// The input ends inside the secret with every character written
+			// so far one a body is written in, so the count that tells a
+			// token from any other run written there cannot be taken here.
 			retain = min(retain, start)
 			continue
 		}
-		if isSupabaseAccessTokenSecret(src[secret:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -309,22 +320,30 @@ const (
 	supabaseAccessTokenOAuthChars = supabaseAccessTokenChars + len(supabaseAccessTokenOAuthMarker)
 )
 
-// isSupabaseAccessTokenSecret reports whether s is everything behind the
-// prefix of a token: exactly supabaseAccessTokenSecretChars characters
-// of the alphabet a body is written in.
+// supabaseAccessTokenSecretEnd returns where the secret standing at i in src
+// ends, whether one stands there at all, and whether the end of the input is
+// what answered that. A secret is exactly supabaseAccessTokenSecretChars
+// characters of the alphabet a body is written in.
 //
-// It is handed the count as well as the characters so that the two are checked
-// in one place rather than left to the caller to have cut correctly.
-func isSupabaseAccessTokenSecret(s string) bool {
-	if len(s) != supabaseAccessTokenSecretChars {
-		return false
+// The count is kept here as well as the characters so that the two are checked
+// in one place rather than left to the caller to have cut correctly, and so
+// that a secret the end of the input cut short is read over the same alphabet
+// as a whole one: the end of the input answers only where no character written
+// already has.
+func supabaseAccessTokenSecretEnd(src string, i int) (int, bool, bool) {
+	s := src[i:]
+	if len(s) > supabaseAccessTokenSecretChars {
+		s = s[:supabaseAccessTokenSecretChars]
 	}
-	for i := range len(s) {
-		if !isSupabaseAccessTokenSecretByte(s[i]) {
-			return false
+	for j := range len(s) {
+		if !isSupabaseAccessTokenSecretByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if len(s) < supabaseAccessTokenSecretChars {
+		return 0, false, true
+	}
+	return i + supabaseAccessTokenSecretChars, true, false
 }
 
 // isSupabaseAccessTokenSecretByte reports whether c is a lowercase

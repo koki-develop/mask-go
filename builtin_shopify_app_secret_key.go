@@ -125,16 +125,16 @@ var shopifyAppSecretKey = newBuiltin("shopify-app-secret-key", &shopifyAppSecret
 			continue
 		}
 
-		body := start + shopifyCredentialPrefixChars
-		end := start + shopifyCredentialChars
-		if end > len(src) {
-			// The input ends inside this candidate, so the count that is the
-			// whole of what tells it from anything else written behind the
+		end, ok, cut := shopifyCredentialBodyEnd(src, start+shopifyCredentialPrefixChars)
+		if cut {
+			// The input ends inside this candidate with every character
+			// written so far one a body is written in, so the count that is
+			// the whole of what tells it from anything else written behind the
 			// prefix cannot be taken here.
 			retain = min(retain, start)
 			continue
 		}
-		if isShopifyCredentialBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
