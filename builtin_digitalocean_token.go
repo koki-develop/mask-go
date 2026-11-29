@@ -258,16 +258,16 @@ var digitalOceanToken = newBuiltin("digitalocean-token", &digitalOceanTokenTail,
 			continue
 		}
 
-		body := start + digitalOceanTokenPrefixChars
-		end := start + digitalOceanTokenChars
-		if end > len(src) {
-			// The input ends inside this candidate, so the count that is the
-			// whole of what tells it from anything else written behind the
-			// prefix cannot be taken here.
+		end, ok, cut := digitalOceanTokenBodyEnd(src, start+digitalOceanTokenPrefixChars)
+		if cut {
+			// The input ends inside this candidate with every character of the
+			// body written so far one a body is written in, so the count that
+			// is the whole of what tells it from anything else written behind
+			// the prefix cannot be taken here.
 			retain = min(retain, start)
 			continue
 		}
-		if isDigitalOceanTokenBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -336,21 +336,28 @@ func isDigitalOceanTokenKind(c byte) bool {
 	return c == 'p' || c == 'o' || c == 'r'
 }
 
-// isDigitalOceanTokenBody reports whether s is everything behind the prefix of a
-// token: exactly digitalOceanTokenBodyChars characters of the body's alphabet.
+// digitalOceanTokenBodyEnd returns where everything behind the prefix of a
+// token standing at i in src ends, whether it stands there at all, and whether
+// the end of the input is what answered that. That is exactly
+// digitalOceanTokenBodyChars characters of the body's alphabet.
 //
-// It is handed the count as well as the characters so that the two are checked
-// in one place rather than the count left to the caller to have cut correctly.
-func isDigitalOceanTokenBody(s string) bool {
-	if len(s) != digitalOceanTokenBodyChars {
-		return false
-	}
-	for i := range len(s) {
-		if !isDigitalOceanTokenBodyByte(s[i]) {
-			return false
+// The count is kept here as well as the characters so that the two are checked
+// in one place rather than the count left to the caller to have cut correctly,
+// and so that a body the end of the input cut short is read over the same
+// alphabet as a whole one: the end of the input answers only where no
+// character written already has.
+func digitalOceanTokenBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + digitalOceanTokenBodyChars
+	s := src[i:min(end, len(src))]
+	for j := range len(s) {
+		if !isDigitalOceanTokenBodyByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // isDigitalOceanTokenBodyByte reports whether c is a lowercase hexadecimal

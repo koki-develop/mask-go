@@ -435,6 +435,92 @@ func Test_PlanetScaleToken_holdsARefreshTokenTheInputCutShort(t *testing.T) {
 	}
 }
 
+// Test_PlanetScaleToken_settlesWhatTheInputCutShort holds Find's second return
+// to the offset in front of which nothing further back can still become a
+// token, which is either a piece of a prefix standing at the end of the input
+// or a candidate the end of the input cut short while what is written of it
+// could still be a token in any of its kinds. What every built-in owes about
+// that offset over generated text and over the samples is driven in
+// builtins_test.go and fuzz_test.go; what is written out here is which inputs
+// of this pattern's own shape hold anything back, since nothing else names
+// them.
+func Test_PlanetScaleToken_settlesWhatTheInputCutShort(t *testing.T) {
+	const token = "pscale_tkn_0123456789abcdef0123456789abcdef0123456789a"
+
+	tests := []struct {
+		name string
+		src  string
+		want int
+	}{
+		{
+			name: "a prefix alone",
+			src:  "pscale_tkn_",
+			want: 0,
+		},
+		{
+			name: "a body the end of the input cut short",
+			src:  "pscale_tkn_0123456789abcdef",
+			want: 0,
+		},
+		{
+			// The input ends inside the refresh kind, so the access token's
+			// reading has a body that could still be written and the refresh
+			// token's prefix could still be finished.
+			name: "a refresh kind the end of the input cut short",
+			src:  "pscale_oauth_ref",
+			want: 0,
+		},
+		{
+			// What is written rules out the refresh kind, whose prefix is
+			// missing its separator, but not the access token's reading, which
+			// takes refreshX as the start of its body. One kind still reading
+			// what is written is enough to hold it.
+			name: "a candidate only the access token's kind could still read",
+			src:  "pscale_oauth_refreshX",
+			want: 0,
+		},
+		{
+			// What is written of these already rules each of them out — a
+			// character no body carries, in every kind that could read it, or a
+			// kind the format does not have — so no text carrying on from here
+			// makes any of them a token and nothing is held back.
+			name: "a body the end of the input cut short, with a character no body may carry in it",
+			src:  "pscale_tkn_0123.4",
+			want: len("pscale_tkn_0123.4"),
+		},
+		{
+			name: "a refresh token the end of the input cut short, with a character neither kind's body may carry in it",
+			src:  "pscale_oauth_refresh_0123 ",
+			want: len("pscale_oauth_refresh_0123 "),
+		},
+		{
+			name: "a kind the format does not have, cut short",
+			src:  "pscale_api_0123",
+			want: len("pscale_api_0123"),
+		},
+		{
+			name: "a whole token reaching the end of the input",
+			src:  token,
+			want: len(token),
+		},
+		{
+			// The candidate cut short by the end of the input, held back from
+			// its own start rather than from the prose in front of it.
+			name: "a candidate cut short held from its own start rather than further back",
+			src:  "PLANETSCALE_TOKEN=pscale_tkn_0123",
+			want: 18,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, got := PlanetScaleToken().Find(tt.src); got != tt.want {
+				t.Errorf("Find(%q) settled %d, want %d", tt.src, got, tt.want)
+			}
+		})
+	}
+}
+
 func Test_PlanetScaleToken_aTokenBeginningInsideAnother(t *testing.T) {
 	// What advancing rather than consuming the match has to find here, and it is
 	// unbounded rather than narrow: every character of an opening is written in

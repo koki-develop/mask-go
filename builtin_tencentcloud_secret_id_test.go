@@ -581,7 +581,8 @@ func Test_TencentCloudSecretID_nextToWordCharacters(t *testing.T) {
 // Test_TencentCloudSecretID_settlesWhatTheInputCutShort holds Find's second
 // return to the offset in front of which nothing further back can still become
 // a SecretId, which is either a piece of the prefix standing at the end of the
-// input or a candidate the end of the input cut short. What every built-in owes
+// input or a candidate the end of the input cut short while what is written of
+// it could still be a SecretId of either shape. What every built-in owes
 // about that offset over generated text and over the samples is driven in
 // builtins_test.go and fuzz_test.go; what is written out here is which inputs of
 // this pattern's own shape hold anything back, since nothing else names them.
@@ -607,6 +608,26 @@ func Test_TencentCloudSecretID_settlesWhatTheInputCutShort(t *testing.T) {
 			name: "a body the end of the input cut short",
 			src:  "AKID0123456789abcdefghijklmnopqrstu",
 			want: 0,
+		},
+		{
+			// The hyphen rules out the shorter shape and not the longer one,
+			// so the candidate is held for the longer one.
+			name: "a body the end of the input cut short, alive in the longer shape alone",
+			src:  "AKID0123-abc",
+			want: 0,
+		},
+		{
+			// What is written of each of these already rules out both shapes —
+			// a character neither body alphabet carries — so no text carrying
+			// on from here makes either a SecretId and nothing is held back.
+			name: "a body the end of the input cut short, with a character outside both alphabets",
+			src:  "AKID0123.",
+			want: len("AKID0123."),
+		},
+		{
+			name: "the prefix with a word behind it, the end of the input cutting the line short",
+			src:  "AKID here",
+			want: len("AKID here"),
 		},
 		{
 			// A whole SecretId of the shorter shape reaching the end of the
@@ -736,43 +757,48 @@ func Test_tencentCloudSecretIDAnchor(t *testing.T) {
 	}
 }
 
-func Test_isTencentCloudSecretIDBody(t *testing.T) {
+func Test_tencentCloudSecretIDBodyEnd(t *testing.T) {
 	// The alphabet is stated over every byte rather than by example, and the
 	// count with it: a body is the letters of both cases and the digits, and
-	// exactly thirty-two of them.
+	// exactly thirty-two of them. A body the end of the input cut short is
+	// read over the same alphabet, and is cut only while every byte written is
+	// one a body carries.
 	const body = "0123456789abcdefghijklmnopqrstuv"
 
 	for c := range 256 {
 		b := byte(c)
 		want := '0' <= b && b <= '9' || 'A' <= b && b <= 'Z' || 'a' <= b && b <= 'z'
-		if got := isTencentCloudSecretIDBody(string(b) + body[1:]); got != want {
-			t.Errorf("isTencentCloudSecretIDBody with %q at the first position = %v, want %v", b, got, want)
+		if _, ok, cut := tencentCloudSecretIDBodyEnd(string(b)+body[1:], 0); ok != want || cut {
+			t.Errorf("tencentCloudSecretIDBodyEnd with %q at the first position = %v, %v, want %v, false", b, ok, cut, want)
 		}
-		if got := isTencentCloudSecretIDBody(body[:len(body)-1] + string(b)); got != want {
-			t.Errorf("isTencentCloudSecretIDBody with %q at the last position = %v, want %v", b, got, want)
+		if _, ok, cut := tencentCloudSecretIDBodyEnd(body[:len(body)-1]+string(b), 0); ok != want || cut {
+			t.Errorf("tencentCloudSecretIDBodyEnd with %q at the last position = %v, %v, want %v, false", b, ok, cut, want)
+		}
+		if _, ok, cut := tencentCloudSecretIDBodyEnd(body[:1]+string(b), 0); ok || cut != want {
+			t.Errorf("tencentCloudSecretIDBodyEnd with %q in a body cut short = %v, %v, want false, %v", b, ok, cut, want)
 		}
 	}
 
 	// The hyphen and the underscore are what the longer body carries and this
 	// one does not, which is the whole of what separates the two alphabets.
 	for _, c := range []byte{'-', '_'} {
-		if isTencentCloudSecretIDBody(string(c) + body[1:]) {
-			t.Errorf("isTencentCloudSecretIDBody admitted %q, which only the longer body carries", c)
+		if _, ok, cut := tencentCloudSecretIDBodyEnd(string(c)+body[1:], 0); ok || cut {
+			t.Errorf("tencentCloudSecretIDBodyEnd admitted %q, which only the longer body carries", c)
 		}
 	}
 
-	if !isTencentCloudSecretIDBody(body) {
-		t.Errorf("isTencentCloudSecretIDBody(%q) = false, want the count exactly", body)
+	if end, ok, cut := tencentCloudSecretIDBodyEnd(body, 0); !ok || cut || end != len(body) {
+		t.Errorf("tencentCloudSecretIDBodyEnd(%q) = %d, %v, %v, want the count exactly", body, end, ok, cut)
 	}
-	if isTencentCloudSecretIDBody(body[:len(body)-1]) {
-		t.Error("isTencentCloudSecretIDBody admitted a body one character short of the count")
+	if _, ok, cut := tencentCloudSecretIDBodyEnd(body[:len(body)-1], 0); ok || !cut {
+		t.Errorf("tencentCloudSecretIDBodyEnd(%q) = %v, %v, want a body one character short of the count cut by the end of the input", body[:len(body)-1], ok, cut)
 	}
-	if isTencentCloudSecretIDBody(body + "w") {
-		t.Error("isTencentCloudSecretIDBody admitted a body one character over the count")
+	if end, ok, _ := tencentCloudSecretIDBodyEnd(body+"w", 0); !ok || end != len(body) {
+		t.Errorf("tencentCloudSecretIDBodyEnd(%q) = %d, %v, want a body one character over the count to end at the count", body+"w", end, ok)
 	}
 }
 
-func Test_isTencentCloudSecretIDTemporaryBody(t *testing.T) {
+func Test_tencentCloudSecretIDTemporaryBodyEnd(t *testing.T) {
 	// The same over the longer body, whose alphabet is the whole of base64url:
 	// the letters of both cases, the digits, the hyphen and the underscore.
 	const body = "0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqr"
@@ -780,22 +806,25 @@ func Test_isTencentCloudSecretIDTemporaryBody(t *testing.T) {
 	for c := range 256 {
 		b := byte(c)
 		want := '0' <= b && b <= '9' || 'A' <= b && b <= 'Z' || 'a' <= b && b <= 'z' || b == '-' || b == '_'
-		if got := isTencentCloudSecretIDTemporaryBody(string(b) + body[1:]); got != want {
-			t.Errorf("isTencentCloudSecretIDTemporaryBody with %q at the first position = %v, want %v", b, got, want)
+		if _, ok, cut := tencentCloudSecretIDTemporaryBodyEnd(string(b)+body[1:], 0); ok != want || cut {
+			t.Errorf("tencentCloudSecretIDTemporaryBodyEnd with %q at the first position = %v, %v, want %v, false", b, ok, cut, want)
 		}
-		if got := isTencentCloudSecretIDTemporaryBody(body[:len(body)-1] + string(b)); got != want {
-			t.Errorf("isTencentCloudSecretIDTemporaryBody with %q at the last position = %v, want %v", b, got, want)
+		if _, ok, cut := tencentCloudSecretIDTemporaryBodyEnd(body[:len(body)-1]+string(b), 0); ok != want || cut {
+			t.Errorf("tencentCloudSecretIDTemporaryBodyEnd with %q at the last position = %v, %v, want %v, false", b, ok, cut, want)
+		}
+		if _, ok, cut := tencentCloudSecretIDTemporaryBodyEnd(body[:1]+string(b), 0); ok || cut != want {
+			t.Errorf("tencentCloudSecretIDTemporaryBodyEnd with %q in a body cut short = %v, %v, want false, %v", b, ok, cut, want)
 		}
 	}
 
-	if !isTencentCloudSecretIDTemporaryBody(body) {
-		t.Errorf("isTencentCloudSecretIDTemporaryBody(%q) = false, want the count exactly", body)
+	if end, ok, cut := tencentCloudSecretIDTemporaryBodyEnd(body, 0); !ok || cut || end != len(body) {
+		t.Errorf("tencentCloudSecretIDTemporaryBodyEnd(%q) = %d, %v, %v, want the count exactly", body, end, ok, cut)
 	}
-	if isTencentCloudSecretIDTemporaryBody(body[:len(body)-1]) {
-		t.Error("isTencentCloudSecretIDTemporaryBody admitted a body one character short of the count")
+	if _, ok, cut := tencentCloudSecretIDTemporaryBodyEnd(body[:len(body)-1], 0); ok || !cut {
+		t.Errorf("tencentCloudSecretIDTemporaryBodyEnd(%q) = %v, %v, want a body one character short of the count cut by the end of the input", body[:len(body)-1], ok, cut)
 	}
-	if isTencentCloudSecretIDTemporaryBody(body + "s") {
-		t.Error("isTencentCloudSecretIDTemporaryBody admitted a body one character over the count")
+	if end, ok, _ := tencentCloudSecretIDTemporaryBodyEnd(body+"s", 0); !ok || end != len(body) {
+		t.Errorf("tencentCloudSecretIDTemporaryBodyEnd(%q) = %d, %v, want a body one character over the count to end at the count", body+"s", end, ok)
 	}
 }
 

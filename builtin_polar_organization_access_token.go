@@ -201,15 +201,15 @@ var polarOrganizationAccessToken = newBuiltin("polar-organization-access-token",
 			continue
 		}
 
-		body := start + len(polarOrganizationAccessTokenPrefix)
-		end := start + polarOrganizationAccessTokenChars
-		if end > len(src) {
-			// The input ends inside the body, and the count is the whole of
-			// what tells a token from any other run written behind the prefix.
+		end, ok, cut := polarOrganizationAccessTokenBodyEnd(src, start+len(polarOrganizationAccessTokenPrefix))
+		if cut {
+			// The input ends inside the body with nothing written yet that
+			// rules it out, and the count is the whole of what tells a token
+			// from any other run written behind the prefix.
 			retain = min(retain, start)
 			continue
 		}
-		if isPolarOrganizationAccessTokenBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -247,23 +247,29 @@ const (
 	polarOrganizationAccessTokenChars         = len(polarOrganizationAccessTokenPrefix) + polarOrganizationAccessTokenBodyChars
 )
 
-// isPolarOrganizationAccessTokenBody reports whether s is the body of a token:
-// exactly polarOrganizationAccessTokenBodyChars characters, all of them in the
-// alphabet a body is written in.
+// polarOrganizationAccessTokenBodyEnd returns where the body of a token
+// standing at i in src ends, whether it stands there at all, and whether the
+// end of the input is what answered that. That is exactly
+// polarOrganizationAccessTokenBodyChars characters, all of them in the alphabet
+// a body is written in.
 //
-// It is handed the count as well as the characters so that the two are checked
+// The count is kept here as well as the characters so that the two are checked
 // in one place rather than the count being left to the caller to have cut
-// correctly.
-func isPolarOrganizationAccessTokenBody(s string) bool {
-	if len(s) != polarOrganizationAccessTokenBodyChars {
-		return false
-	}
-	for i := range len(s) {
-		if !isBase62Byte(s[i]) {
-			return false
+// correctly, and so that a body the end of the input cut short is read by the
+// same test as a whole one, as far as it is written: the end of the input
+// answers only where nothing written already has.
+func polarOrganizationAccessTokenBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + polarOrganizationAccessTokenBodyChars
+	s := src[i:min(end, len(src))]
+	for j := range len(s) {
+		if !isBase62Byte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // polarOrganizationAccessTokenTail is what the scan settles the tail of its

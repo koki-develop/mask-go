@@ -263,15 +263,16 @@ var notionAPIToken = newBuiltin("notion-api-token", &notionAPITokenTail, func(sr
 		}
 		start := anchor + 1 - prefix
 
-		end := start + notionAPITokenChars
-		if end > len(src) {
-			// The input ends inside this candidate, so the count that is the
-			// whole of what tells it from anything else written behind the
-			// prefix cannot be taken here.
+		end, ok, cut := notionAPITokenBodyEnd(src, start, prefix)
+		if cut {
+			// The input ends inside this candidate with every character written
+			// so far one a body is written in, so the count that is the whole
+			// of what tells it from anything else written behind the prefix
+			// cannot be taken here.
 			retain = min(retain, start)
 			continue
 		}
-		if isNotionAPITokenBody(src[anchor+1 : end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -328,20 +329,29 @@ func notionAPITokenPrefixAt(src string, i int) int {
 	return 0
 }
 
-// isNotionAPITokenBody reports whether every character of s belongs to the
-// alphabet a body is written in.
+// notionAPITokenBodyEnd returns where the token whose prefix of prefix
+// characters stands at start in src ends, whether one stands there at all, and
+// whether the end of the input is what answered that. Everything behind the
+// prefix is written in the alphabet a body is written in.
 //
-// The length is the caller's to have cut: a body is whatever is left of the
-// fifty characters a token is once its prefix is taken off, so the count lives
-// in notionAPITokenChars and in the length of the prefix rather than being
-// checked again here.
-func isNotionAPITokenBody(s string) bool {
-	for i := range len(s) {
-		if !isBase62Byte(s[i]) {
-			return false
+// It is handed where the token starts rather than where its body does: a body
+// is whatever is left of the fifty characters a token is once its prefix is
+// taken off, so the count lives in notionAPITokenChars and in the length of the
+// prefix rather than in a count of its own. A body the end of the input cut
+// short is read over the same alphabet as a whole one, so the end of the input
+// answers only where no character written already has.
+func notionAPITokenBodyEnd(src string, start, prefix int) (int, bool, bool) {
+	end := start + notionAPITokenChars
+	s := src[start+prefix : min(end, len(src))]
+	for j := range len(s) {
+		if !isBase62Byte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // notionAPITokenTail is what the scan settles the tail of its input by.

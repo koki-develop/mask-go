@@ -215,16 +215,16 @@ var airtablePersonalAccessToken = newBuiltin("airtable-personal-access-token", &
 			continue
 		}
 
-		body := start + len(airtablePersonalAccessTokenPrefix)
-		end := start + airtablePersonalAccessTokenChars
-		if end > len(src) {
-			// The input ends inside this candidate, so the counts that are the
-			// whole of what tells it from anything else written behind the
-			// prefix cannot be taken here.
+		end, ok, cut := airtablePersonalAccessTokenBodyEnd(src, start+len(airtablePersonalAccessTokenPrefix))
+		if cut {
+			// The input ends inside this candidate with nothing written yet
+			// that rules it out, so the counts that are the whole of what
+			// tells it from anything else written behind the prefix cannot be
+			// taken here.
 			retain = min(retain, start)
 			continue
 		}
-		if isAirtablePersonalAccessTokenBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -276,31 +276,40 @@ const (
 	airtablePersonalAccessTokenChars = len(airtablePersonalAccessTokenPrefix) + airtablePersonalAccessTokenBodyChars
 )
 
-// isAirtablePersonalAccessTokenBody reports whether s is everything behind the
-// prefix of a token: exactly airtablePersonalAccessTokenIDChars characters of
-// the identifier, the separator, and exactly
-// airtablePersonalAccessTokenSecretChars characters of the secret.
+// airtablePersonalAccessTokenBodyEnd returns where everything behind the prefix
+// of a token standing at i in src ends, whether it stands there at all, and
+// whether the end of the input is what answered that. That is exactly
+// airtablePersonalAccessTokenIDChars characters of the identifier, the
+// separator, and exactly airtablePersonalAccessTokenSecretChars characters of
+// the secret.
 //
-// It is handed the counts as well as the characters so that they are checked in
-// one place rather than left to the caller to have cut correctly. The separator
-// is tested before either run is walked: a candidate that is not a token is
-// usually not one at that character, and one comparison turns it away where up
-// to seventy-eight byte tests would.
-func isAirtablePersonalAccessTokenBody(s string) bool {
-	if len(s) != airtablePersonalAccessTokenBodyChars || s[airtablePersonalAccessTokenIDChars] != airtablePersonalAccessTokenSeparator {
-		return false
+// The counts are kept here as well as the characters so that they are checked
+// in one place rather than left to the caller to have cut correctly, and so
+// that a body the end of the input cut short is read by the same tests as a
+// whole one, as far as it is written: the end of the input answers only where
+// nothing written already has. The separator is tested before either run is
+// walked: a candidate that is not a token is usually not one at that character,
+// and one comparison turns it away where up to seventy-eight byte tests would.
+func airtablePersonalAccessTokenBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + airtablePersonalAccessTokenBodyChars
+	s := src[i:min(end, len(src))]
+	if len(s) > airtablePersonalAccessTokenIDChars && s[airtablePersonalAccessTokenIDChars] != airtablePersonalAccessTokenSeparator {
+		return 0, false, false
 	}
-	for i := range airtablePersonalAccessTokenIDChars {
-		if !isBase62Byte(s[i]) {
-			return false
+	for j := range min(len(s), airtablePersonalAccessTokenIDChars) {
+		if !isBase62Byte(s[j]) {
+			return 0, false, false
 		}
 	}
-	for i := airtablePersonalAccessTokenIDChars + 1; i < len(s); i++ {
-		if !isAirtablePersonalAccessTokenSecretByte(s[i]) {
-			return false
+	for j := airtablePersonalAccessTokenIDChars + 1; j < len(s); j++ {
+		if !isAirtablePersonalAccessTokenSecretByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // isAirtablePersonalAccessTokenSecretByte reports whether c is a lowercase

@@ -595,8 +595,9 @@ func Test_PolarOrganizationAccessToken_theOtherPrefixesTheGeneratorWrites(t *tes
 
 // Test_PolarOrganizationAccessToken_holdsATokenTheInputCutShort states, with a
 // literal number, what the second return of Find settles: a piece of the prefix
-// standing at the end of the input, a candidate the end of the input cut short,
-// and a whole match with nothing left unsettled behind it.
+// standing at the end of the input, a candidate the end of the input cut short
+// while what is written of it could still be a token, and a whole match with
+// nothing left unsettled behind it.
 func Test_PolarOrganizationAccessToken_holdsATokenTheInputCutShort(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -624,6 +625,19 @@ func Test_PolarOrganizationAccessToken_holdsATokenTheInputCutShort(t *testing.T)
 			name:   "a body the input cuts short of the count",
 			src:    "polar_oat_0123456789abcdef",
 			retain: 0,
+		},
+		{
+			// What is written of the body already carries a character no body
+			// is written with, so no text carrying on from here makes this a
+			// token and nothing is held back.
+			name:   "a body the input cuts short, with a character no body may carry in it",
+			src:    "polar_oat_0123-",
+			retain: len("polar_oat_0123-"),
+		},
+		{
+			name:   "a body the input cuts short, with the character the prefix closes on in it",
+			src:    "polar_oat_0123_",
+			retain: len("polar_oat_0123_"),
 		},
 		{
 			// A whole token with more text after it, ending in a byte that
@@ -748,28 +762,34 @@ func Test_polarOrganizationAccessTokenChars(t *testing.T) {
 	}
 }
 
-func Test_isPolarOrganizationAccessTokenBody(t *testing.T) {
+func Test_polarOrganizationAccessTokenBodyEnd(t *testing.T) {
 	// The count and the alphabet together, stated over every byte rather than
 	// by example: a body is exactly polarOrganizationAccessTokenBodyChars
-	// characters and each of them a letter or a digit.
+	// characters and each of them a letter or a digit, and one the end of the
+	// input cut short is read by the same test as far as it is written.
 	body := strings.Repeat("a", polarOrganizationAccessTokenBodyChars)
 
-	if !isPolarOrganizationAccessTokenBody(body) {
-		t.Errorf("isPolarOrganizationAccessTokenBody(%q) = false, want a body of %d characters to be one", body, polarOrganizationAccessTokenBodyChars)
+	if end, ok, cut := polarOrganizationAccessTokenBodyEnd(body, 0); !ok || cut || end != len(body) {
+		t.Errorf("polarOrganizationAccessTokenBodyEnd(%q, 0) = %d, %v, %v, want a body of %d characters to be one", body, end, ok, cut, polarOrganizationAccessTokenBodyChars)
 	}
-	for _, s := range []string{body[:len(body)-1], body + "a"} {
-		if isPolarOrganizationAccessTokenBody(s) {
-			t.Errorf("isPolarOrganizationAccessTokenBody(%q) = true, want only %d characters to be a body", s, polarOrganizationAccessTokenBodyChars)
-		}
+	if end, ok, cut := polarOrganizationAccessTokenBodyEnd(body+"a", 0); !ok || cut || end != len(body) {
+		t.Errorf("polarOrganizationAccessTokenBodyEnd(%q, 0) = %d, %v, %v, want the body to end at %d with the rest left unread", body+"a", end, ok, cut, len(body))
+	}
+	if _, ok, cut := polarOrganizationAccessTokenBodyEnd(body[:len(body)-1], 0); ok || !cut {
+		t.Errorf("polarOrganizationAccessTokenBodyEnd(%q, 0) = %v, %v, want a body one character short to be cut short", body[:len(body)-1], ok, cut)
 	}
 
 	for c := range 256 {
 		b := byte(c)
 		for _, at := range []int{0, len(body) - 1} {
 			src := body[:at] + string([]byte{b}) + body[at+1:]
-			if got, want := isPolarOrganizationAccessTokenBody(src), isBase62Byte(b); got != want {
-				t.Errorf("isPolarOrganizationAccessTokenBody(%q) = %v with %q at %d, want %v", src, got, b, at, want)
+			if _, got, _ := polarOrganizationAccessTokenBodyEnd(src, 0); got != isBase62Byte(b) {
+				t.Errorf("polarOrganizationAccessTokenBodyEnd(%q, 0) = %v with %q at %d, want %v", src, got, b, at, isBase62Byte(b))
 			}
+		}
+		src := string([]byte{b}) + body[1:len(body)-1]
+		if _, _, cut := polarOrganizationAccessTokenBodyEnd(src, 0); cut != isBase62Byte(b) {
+			t.Errorf("polarOrganizationAccessTokenBodyEnd(%q, 0) reports cut short %v with %q at 0, want %v", src, cut, b, isBase62Byte(b))
 		}
 	}
 }

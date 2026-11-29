@@ -142,8 +142,7 @@ var oneSignalAPIKey = newBuiltin("onesignal-api-key", &oneSignalAPIKeyTail, func
 			// The run reaches the end of the input, so nothing behind the
 			// prefix is settled here: what comes next either carries the run on
 			// and lengthens the span, or closes it. That holds whether or not
-			// the floor has already been met. What is written of the body is not
-			// read before giving up on it, for the reason builtin_scan.go gives.
+			// the floor has already been met.
 			retain = min(retain, start)
 		}
 		if end-body >= oneSignalAPIKeyBodyChars {

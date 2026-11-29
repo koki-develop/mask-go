@@ -414,8 +414,9 @@ func Test_GoogleAPIKey_insideAnOpaqueRun(t *testing.T) {
 
 // Test_GoogleAPIKey_holdsATokenTheInputCutShort states, with a literal
 // number, what the second return of Find settles: a piece of the prefix
-// standing at the end of the input, a candidate the end of the input cut
-// short, and a whole match with nothing left unsettled behind it.
+// standing at the end of the input, a candidate the end of the input cut short
+// while what is written of it could still be a key, and a whole match with
+// nothing left unsettled behind it.
 func Test_GoogleAPIKey_holdsATokenTheInputCutShort(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -437,6 +438,19 @@ func Test_GoogleAPIKey_holdsATokenTheInputCutShort(t *testing.T) {
 			name:   "a body the input cuts short of the count",
 			src:    "AIza0123456789abcdefghij",
 			retain: 0,
+		},
+		{
+			// What is written of the body already carries a character no body
+			// is written with, so no text carrying on from here makes this a
+			// key and nothing is held back.
+			name:   "a body the input cuts short, with a character no body may carry in it",
+			src:    "AIza is how keys open",
+			retain: len("AIza is how keys open"),
+		},
+		{
+			name:   "a body the input cuts short, with a full stop in it",
+			src:    "AIzaSy0123.abc",
+			retain: len("AIzaSy0123.abc"),
 		},
 		{
 			// A whole key with more text after it, ending in a byte that
@@ -491,26 +505,34 @@ func Test_googleAPIKeyAnchor(t *testing.T) {
 	}
 }
 
-func Test_isGoogleAPIKeyBody(t *testing.T) {
+func Test_googleAPIKeyBodyEnd(t *testing.T) {
 	// The count and the alphabet together, stated over every byte rather than
 	// by example: a body is exactly googleAPIKeyBodyChars characters and each
-	// of them base64url.
+	// of them base64url, and nothing behind the count is read.
 	body := strings.Repeat("a", googleAPIKeyBodyChars)
 
-	if !isGoogleAPIKeyBody(body) {
-		t.Errorf("isGoogleAPIKeyBody(%q) = false, want a body of %d characters to be one", body, googleAPIKeyBodyChars)
+	if end, ok, cut := googleAPIKeyBodyEnd(body, 0); end != len(body) || !ok || cut {
+		t.Errorf("googleAPIKeyBodyEnd(%q, 0) = %d, %v, %v, want a body of %d characters to be one", body, end, ok, cut, googleAPIKeyBodyChars)
 	}
-	for _, s := range []string{body[:len(body)-1], body + "a"} {
-		if isGoogleAPIKeyBody(s) {
-			t.Errorf("isGoogleAPIKeyBody(%q) = true, want only %d characters to be a body", s, googleAPIKeyBodyChars)
-		}
+	if end, ok, cut := googleAPIKeyBodyEnd(body+"a", 0); end != len(body) || !ok || cut {
+		t.Errorf("googleAPIKeyBodyEnd(%q, 0) = %d, %v, %v, want the body to end at the count", body+"a", end, ok, cut)
+	}
+	if _, ok, cut := googleAPIKeyBodyEnd(body[:len(body)-1], 0); ok || !cut {
+		t.Errorf("googleAPIKeyBodyEnd(%q, 0) = %v, %v, want a body one short of the count to be cut short", body[:len(body)-1], ok, cut)
 	}
 
+	// The same alphabet decides a body the end of the input cut short: a byte
+	// a body may hold leaves it cut short, and one it may not turns it away
+	// however much would have followed.
 	for c := range 256 {
 		b := byte(c)
 		src := body[:len(body)-1] + string([]byte{b})
-		if got, want := isGoogleAPIKeyBody(src), isBase64URLByte(b); got != want {
-			t.Errorf("isGoogleAPIKeyBody(%q) = %v with %q in it, want %v", src, got, b, want)
+		if _, ok, cut := googleAPIKeyBodyEnd(src, 0); ok != isBase64URLByte(b) || cut {
+			t.Errorf("googleAPIKeyBodyEnd(%q, 0) = %v, %v with %q in it, want %v, false", src, ok, cut, b, isBase64URLByte(b))
+		}
+		cutSrc := string([]byte{b})
+		if _, ok, cut := googleAPIKeyBodyEnd(cutSrc, 0); ok || cut != isBase64URLByte(b) {
+			t.Errorf("googleAPIKeyBodyEnd(%q, 0) = %v, %v, want false, %v", cutSrc, ok, cut, isBase64URLByte(b))
 		}
 	}
 }

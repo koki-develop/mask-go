@@ -118,14 +118,13 @@ func AWSAccessKeyID() Pattern { return awsAccessKeyID }
 // answered for. Every key carries one of the two prefixes, so a text carrying
 // neither carries no key and the scan has nothing to find in it.
 //
-// A tail it cannot declare. A candidate here opens on the byte both prefixes
-// begin with and the anchor two characters behind it rather than on a prefix,
-// so text spelling neither of them — XAI_API is one — opens a candidate all the
-// same, and an input ending inside that candidate is pinned at it. What the
-// prefixes alone settle is further along, so a Masker answering for this scan
-// would release those bytes: no value stands in them, but the bytes are the
-// scan's own to hold. So a stream runs this scan rather than answering for it,
-// and Mask, which settles nothing, passes it over.
+// A candidate here opens on the byte both prefixes begin with and the anchor
+// two characters behind it rather than on a prefix, so text spelling neither of
+// them — XAI_API is one — opens a candidate all the same, and it is the scan
+// reading that candidate back against the prefixes, cut short by the end of the
+// input or not, that turns it away. It declares no tail, so a stream runs this
+// scan rather than answering for it by the prefixes, and Mask, which settles
+// nothing, passes it over.
 var awsAccessKeyID = newBuiltinFilteredOn("aws-access-key-id", awsAccessKeyIDPrefixes[:], func(src string) ([]Span, int) {
 	var spans []Span
 
@@ -161,19 +160,16 @@ var awsAccessKeyID = newBuiltinFilteredOn("aws-access-key-id", awsAccessKeyIDPre
 			continue
 		}
 
-		end := start + awsAccessKeyIDChars
-		if end > len(src) {
-			// The input ends inside this candidate, so what it is cannot be
-			// decided here: the characters behind the ones written are what
-			// tell a key from a capitalised word, and they are not here yet.
-			// What is behind the prefix is not looked at before giving up on
-			// it either — a candidate this near the end of the input is rare
-			// enough that reading it would buy back fewer bytes than the
-			// reading costs.
+		end, ok, cut := awsAccessKeyIDEnd(src, start)
+		if cut {
+			// The input ends inside this candidate with nothing written yet
+			// that rules it out, so what it is cannot be decided here: the
+			// characters behind the ones written are what tell a key from a
+			// capitalised word, and they are not here yet.
 			retain = min(retain, start)
 			continue
 		}
-		if isAWSAccessKeyID(src[start:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -223,29 +219,41 @@ const (
 	awsAccessKeyIDChars       = awsAccessKeyIDPrefixChars + awsAccessKeyIDBodyChars
 )
 
-// isAWSAccessKeyID reports whether s is an access key ID: exactly
-// awsAccessKeyIDChars characters, one of the documented prefixes, and the rest
-// of them in the alphabet a body is written in.
+// awsAccessKeyIDEnd returns where the access key ID beginning at start in src
+// ends, whether one begins there at all, and whether the end of the input is
+// what answered that. An access key ID is exactly awsAccessKeyIDChars
+// characters, one of the documented prefixes, and the rest of them in the
+// alphabet a body is written in.
 //
-// It is handed the candidate whole rather than the body alone so that the count
-// is checked here and not left to the caller to have cut correctly.
-func isAWSAccessKeyID(s string) bool {
-	if len(s) != awsAccessKeyIDChars || !opensAWSAccessKeyID(s) {
-		return false
+// It reads the candidate whole rather than the body alone so that the count is
+// kept here and not left to the caller to have cut correctly. A candidate the
+// end of the input cut short is read by the same comparisons as one it did
+// not, as far as it is written: the end of the input answers only where
+// nothing written already has.
+func awsAccessKeyIDEnd(src string, start int) (int, bool, bool) {
+	end := start + awsAccessKeyIDChars
+	s := src[start:min(end, len(src))]
+	if !opensAWSAccessKeyID(s) {
+		return 0, false, false
 	}
 	for i := awsAccessKeyIDPrefixChars; i < len(s); i++ {
 		if !isAWSAccessKeyIDByte(s[i]) {
-			return false
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // opensAWSAccessKeyID reports whether s opens with one of the documented
-// prefixes.
+// prefixes, or with as much of one as s holds where the end of the input cut s
+// shorter than a prefix.
 func opensAWSAccessKeyID(s string) bool {
+	n := min(len(s), awsAccessKeyIDPrefixChars)
 	for _, prefix := range awsAccessKeyIDPrefixes {
-		if strings.HasPrefix(s, prefix) {
+		if s[:n] == prefix[:n] {
 			return true
 		}
 	}

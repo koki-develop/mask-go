@@ -100,7 +100,7 @@ func Test_SupabasePublishableKey(t *testing.T) {
 			// Every character the alphabet has, at once: uppercase past F,
 			// lowercase past f, both digits' neighbours and both of the
 			// characters standard base64 leaves out. The body is the one
-			// Test_isSupabaseKeyBody already holds the helper to; here it
+			// Test_supabaseKeyBodyEnd already holds the helper to; here it
 			// stands behind this half's own prefix and count.
 			name: "a body spanning the alphabet",
 			src:  "sb_publishable_ABCDEFGHIJKLMNOPQRSTUV_wxyz-_09",
@@ -420,8 +420,9 @@ func Test_SupabasePublishableKey_underscoresInTheRandomPart(t *testing.T) {
 
 func Test_SupabasePublishableKey_holdsAKeyTheInputCutShort(t *testing.T) {
 	// What this scan settles where the input ends inside a candidate: the
-	// candidate's own start, reported but not read, held there until what
-	// comes next either carries the body on to a key or closes it.
+	// candidate's own start while what is written of it could still be a key,
+	// held there until what comes next either carries the body on to a key or
+	// closes it, and the whole input once what is written rules it out.
 	tests := []struct {
 		name       string
 		src        string
@@ -439,6 +440,34 @@ func Test_SupabasePublishableKey_holdsAKeyTheInputCutShort(t *testing.T) {
 			src:        "apikey: sb_pub",
 			wantSpans:  nil,
 			wantRetain: 8,
+		},
+		{
+			name:       "a body cut short past its separator",
+			src:        "apikey: sb_publishable_0123456789abcdef012345_0123",
+			wantSpans:  nil,
+			wantRetain: 8,
+		},
+		{
+			// What is written of each of these already rules it out — a
+			// character base64url does not hold, or a character other than
+			// the separator where the separator must stand — so no text
+			// carrying on from here makes it a key and nothing is held back.
+			name:       "a body the input cuts short, with a character outside the alphabet in it",
+			src:        "apikey: sb_publishable_0123.",
+			wantSpans:  nil,
+			wantRetain: len("apikey: sb_publishable_0123."),
+		},
+		{
+			name:       "a body the input cuts short, with no separator where it must stand",
+			src:        "apikey: sb_publishable_0123456789abcdef0123456",
+			wantSpans:  nil,
+			wantRetain: len("apikey: sb_publishable_0123456789abcdef0123456"),
+		},
+		{
+			name:       "the prefix with a word behind it, the input cutting the line short",
+			src:        "see sb_publishable_ here",
+			wantSpans:  nil,
+			wantRetain: len("see sb_publishable_ here"),
 		},
 	}
 

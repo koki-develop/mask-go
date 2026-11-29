@@ -375,11 +375,11 @@ func Test_AgeSecretKey_leavesWhatFollowsAlone(t *testing.T) {
 // Test_AgeSecretKey_settlesWhatTheInputCutShort holds Find's second return to
 // the offset in front of which nothing further back can still become a key,
 // which is either a piece of a prefix standing at the end of the input or a
-// candidate the end of the input cut short. What every built-in owes about
-// that offset over generated text and over the samples is driven in
-// builtins_test.go and fuzz_test.go; what is written out here is which inputs
-// of this pattern's own shape hold anything back, since nothing else names
-// them.
+// candidate the end of the input cut short while what is written of it could
+// still be a key. What every built-in owes about that offset over generated
+// text and over the samples is driven in builtins_test.go and fuzz_test.go;
+// what is written out here is which inputs of this pattern's own shape hold
+// anything back, since nothing else names them.
 func Test_AgeSecretKey_settlesWhatTheInputCutShort(t *testing.T) {
 	tests := []struct {
 		name string
@@ -413,6 +413,36 @@ func Test_AgeSecretKey_settlesWhatTheInputCutShort(t *testing.T) {
 			name: "a body the end of the input cut short",
 			src:  "AGE-SECRET-KEY-1023456789ACDEF023456789ACDEF",
 			want: 0,
+		},
+		{
+			name: "a body of the hybrid kind the end of the input cut short",
+			src:  "AGE-SECRET-KEY-PQ-1023456789ACDEF",
+			want: 0,
+		},
+		{
+			// What is written of each of these bodies already carries a
+			// character the Bech32 alphabet leaves out — one of the letters it
+			// drops, the separator, a lowercase letter, a space — so no text
+			// carrying on from here makes any of them a key and nothing is held
+			// back.
+			name: "a body the end of the input cut short, with a letter the alphabet leaves out in it",
+			src:  "AGE-SECRET-KEY-1023B",
+			want: len("AGE-SECRET-KEY-1023B"),
+		},
+		{
+			name: "a body the end of the input cut short, with the separator in it",
+			src:  "AGE-SECRET-KEY-1QQ1",
+			want: len("AGE-SECRET-KEY-1QQ1"),
+		},
+		{
+			name: "a body of the hybrid kind the end of the input cut short, with a lowercase letter in it",
+			src:  "AGE-SECRET-KEY-PQ-1ACDEf",
+			want: len("AGE-SECRET-KEY-PQ-1ACDEf"),
+		},
+		{
+			name: "a whole prefix with prose behind it",
+			src:  "see AGE-SECRET-KEY-1 docs",
+			want: len("see AGE-SECRET-KEY-1 docs"),
 		},
 		{
 			// A whole key reaching the end of the input. Nothing is read

@@ -286,17 +286,17 @@ const (
 // there on is held back until a separator arrives, or until something that is
 // no separator does.
 //
-// A run already longer than a body is settled rather than held, and it is the
-// one thing here read out of a candidate the end of the input cut short.
-// builtin_scan.go allows that where the reading is the scan's own grammar and
-// nothing else — the same alphabet against the same count, ruling the candidate
-// out for every text carrying on from it rather than for the one in hand — and
-// a run of thirty-three is that: a body is the whole of its run, the run can
-// only grow from here, and no body can begin inside it since every character in
-// front of one is a body character. What declining to read it would cost is
-// unbounded, which is why it is read: a line of hexadecimal at the end of a
-// write is held from its first character to its last, and a hex dump, a digest
-// table or an encoded blob runs as long as the line does.
+// A run already longer than a body is settled rather than held. It is read as
+// builtin_scan.go has a scan read a candidate the end of the input cut short,
+// by the scan's own grammar and nothing else — the same alphabet against the
+// same count, ruling the candidate out for every text carrying on from it
+// rather than for the one in hand — and a run of thirty-three is ruled out that
+// way: a body is the whole of its run, the run can only grow from here, and no
+// body can begin inside it since every character in front of one is a body
+// character. What declining to read it would cost is unbounded, which is why
+// it is read: a line of hexadecimal at the end of a write is held from its
+// first character to its last, and a hex dump, a digest table or an encoded
+// blob runs as long as the line does.
 func mailchimpAPIKeyBodyTail(src string) int {
 	i := len(src)
 	for i > 0 && isMailchimpAPIKeyBodyByte(src[i-1]) {

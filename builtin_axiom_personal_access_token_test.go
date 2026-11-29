@@ -603,8 +603,9 @@ func Test_AxiomPersonalAccessToken_aBareUUID(t *testing.T) {
 
 // Test_AxiomPersonalAccessToken_holdsATokenTheInputCutShort states, with a
 // literal number, what the second return of Find settles: a piece of the prefix
-// standing at the end of the input, a candidate the end of the input cut short,
-// and a whole match with nothing left unsettled behind it.
+// standing at the end of the input, a candidate the end of the input cut short
+// while what is written of it could still be a token, and a whole match with
+// nothing left unsettled behind it.
 func Test_AxiomPersonalAccessToken_holdsATokenTheInputCutShort(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -638,11 +639,36 @@ func Test_AxiomPersonalAccessToken_holdsATokenTheInputCutShort(t *testing.T) {
 			retain: 0,
 		},
 		{
-			// The same body written long enough for the layout to be read and
-			// rejected. Settled to the end says the body test decided it; the case
-			// above settles at the candidate instead, since the input runs out
-			// before the layout is read and the scan gives up on it rather than
-			// reading what is written of it.
+			// What is written of each of these bodies already parts from the
+			// layout — a character outside hexadecimal inside a group, a digit
+			// where a separator must stand, a separator where a group goes on —
+			// so no text carrying on from here makes any of them a token and
+			// nothing is held back.
+			name:   "a body the input cuts short, with a character outside hexadecimal in a group",
+			src:    "xapt-0123g",
+			retain: len("xapt-0123g"),
+		},
+		{
+			name:   "a body the input cuts short, with no separator where the layout writes one",
+			src:    "xapt-012345678",
+			retain: len("xapt-012345678"),
+		},
+		{
+			name:   "a body the input cuts short, with a separator inside a group",
+			src:    "xapt-01234567-89-",
+			retain: len("xapt-01234567-89-"),
+		},
+		{
+			name:   "a whole prefix with prose behind it",
+			src:    "tokens look like xapt- and so on",
+			retain: len("tokens look like xapt- and so on"),
+		},
+		{
+			// The same body written long enough for the layout to be read
+			// whole and rejected. Settled to the end says the body test decided
+			// it; the case one character short of the layout settles at the
+			// candidate instead, since everything written of it stands where
+			// the layout puts it and the character still to come decides it.
 			name:   "a candidate the body turned away, read to the end",
 			src:    "xapt-01234567-89ab-cdef-0123-456789abcde. tail",
 			retain: len("xapt-01234567-89ab-cdef-0123-456789abcde. tail"),
@@ -811,10 +837,12 @@ func Test_axiomPersonalAccessTokenChars(t *testing.T) {
 	}
 }
 
-func Test_isAxiomTokenBody(t *testing.T) {
+func Test_axiomTokenBodyEnd(t *testing.T) {
 	// The layout and the count together, stated over every byte rather than by
 	// example: a body is exactly axiomTokenBodyChars characters, hexadecimal
-	// where the layout writes a group and the separator where it writes one.
+	// where the layout writes a group and the separator where it writes one,
+	// and a body the end of the input cut short is held only while everything
+	// written of it stands where the layout puts it.
 	//
 	// It is here rather than beside the other half because this is where the
 	// declarations it reads are. Both scans call it, so a change to it reaches
@@ -824,17 +852,20 @@ func Test_isAxiomTokenBody(t *testing.T) {
 		t.Fatalf("the body written here is %d characters, the scan reads %d", len(body), axiomTokenBodyChars)
 	}
 
-	if !isAxiomTokenBody(body) {
-		t.Errorf("isAxiomTokenBody(%q) = false, want a UUID to be one", body)
+	if end, ok, cut := axiomTokenBodyEnd(body, 0); !ok || cut || end != len(body) {
+		t.Errorf("axiomTokenBodyEnd(%q, 0) = %d, %v, %v, want a UUID to be one", body, end, ok, cut)
 	}
-	for _, s := range []string{body[:len(body)-1], body + "0"} {
-		if isAxiomTokenBody(s) {
-			t.Errorf("isAxiomTokenBody(%q) = true, want only %d characters to be a body", s, axiomTokenBodyChars)
-		}
+	if end, ok, cut := axiomTokenBodyEnd(body+"0", 0); !ok || cut || end != len(body) {
+		t.Errorf("axiomTokenBodyEnd(%q, 0) = %d, %v, %v, want the body to end at %d", body+"0", end, ok, cut, axiomTokenBodyChars)
+	}
+	if _, ok, cut := axiomTokenBodyEnd(body[:len(body)-1], 0); ok || !cut {
+		t.Errorf("axiomTokenBodyEnd(%q, 0) = %v, %v, want a body one short of the count cut short", body[:len(body)-1], ok, cut)
 	}
 
 	// Every byte at every position of the body, against what the layout writes
-	// there: hexadecimal inside a group, the separator between two.
+	// there: hexadecimal inside a group, the separator between two. Each is
+	// written into the whole body and, where it is not the last character, as
+	// the last character of a body the end of the input cut short.
 	//
 	// Every position is swept rather than the ends of the body and the separators
 	// alone. A walk reading a group at one end and not through it would pass a
@@ -843,6 +874,18 @@ func Test_isAxiomTokenBody(t *testing.T) {
 	// separator belongs answers the count and the alphabet both. The widest group
 	// is twelve characters, so what a sweep of the ends leaves unstated is most of
 	// the body.
+	sweep := func(i int, b byte, want bool) {
+		src := body[:i] + string([]byte{b}) + body[i+1:]
+		if _, got, _ := axiomTokenBodyEnd(src, 0); got != want {
+			t.Errorf("axiomTokenBodyEnd(%q, 0) found a body = %v with %q at %d, want %v", src, got, b, i, want)
+		}
+		if i+1 < len(body) {
+			src = body[:i] + string([]byte{b})
+			if _, _, got := axiomTokenBodyEnd(src, 0); got != want {
+				t.Errorf("axiomTokenBodyEnd(%q, 0) cut = %v with %q at %d, want %v", src, got, b, i, want)
+			}
+		}
+	}
 	i := 0
 	for g, width := range axiomTokenGroups {
 		if g > 0 {
@@ -850,21 +893,13 @@ func Test_isAxiomTokenBody(t *testing.T) {
 				t.Fatalf("the body written here carries %q at %d, the layout writes a separator there", body[i], i)
 			}
 			for c := range 256 {
-				b := byte(c)
-				src := body[:i] + string([]byte{b}) + body[i+1:]
-				if got, want := isAxiomTokenBody(src), b == axiomTokenSeparator; got != want {
-					t.Errorf("isAxiomTokenBody(%q) = %v with %q where the separator at %d stands, want %v", src, got, b, i, want)
-				}
+				sweep(i, byte(c), byte(c) == axiomTokenSeparator)
 			}
 			i++
 		}
 		for range width {
 			for c := range 256 {
-				b := byte(c)
-				src := body[:i] + string([]byte{b}) + body[i+1:]
-				if got, want := isAxiomTokenBody(src), isAxiomTokenHexByte(b); got != want {
-					t.Errorf("isAxiomTokenBody(%q) = %v with %q at %d, where the layout writes a group, want %v", src, got, b, i, want)
-				}
+				sweep(i, byte(c), isAxiomTokenHexByte(byte(c)))
 			}
 			i++
 		}

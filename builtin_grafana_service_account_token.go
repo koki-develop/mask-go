@@ -249,16 +249,16 @@ var grafanaServiceAccountToken = newBuiltin("grafana-service-account-token", &gr
 			continue
 		}
 
-		body := start + len(grafanaServiceAccountTokenPrefix)
-		end := start + grafanaServiceAccountTokenChars
-		if end > len(src) {
-			// The input ends inside this candidate, so the count that is the
-			// whole of what tells it from anything else written behind the
-			// prefix cannot be taken here.
+		end, ok, cut := grafanaServiceAccountTokenBodyEnd(src, start+len(grafanaServiceAccountTokenPrefix))
+		if cut {
+			// The input ends inside this candidate with nothing written yet
+			// that rules it out, so the count that is the whole of what tells
+			// it from anything else written behind the prefix cannot be taken
+			// here.
 			retain = min(retain, start)
 			continue
 		}
-		if isGrafanaServiceAccountTokenBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -314,32 +314,41 @@ const (
 	grafanaServiceAccountTokenChars = len(grafanaServiceAccountTokenPrefix) + grafanaServiceAccountTokenBodyChars
 )
 
-// isGrafanaServiceAccountTokenBody reports whether s is everything behind the
-// prefix of a token: exactly grafanaServiceAccountTokenSecretChars characters
-// of the secret's alphabet, the separator, and exactly
-// grafanaServiceAccountTokenChecksumChars hexadecimal digits.
+// grafanaServiceAccountTokenBodyEnd returns where everything behind the prefix
+// of a token standing at i in src ends, whether it stands there at all, and
+// whether the end of the input is what answered that. That is exactly
+// grafanaServiceAccountTokenSecretChars characters of the secret's alphabet,
+// the separator, and exactly grafanaServiceAccountTokenChecksumChars
+// hexadecimal digits.
 //
-// It is handed the counts as well as the characters so that they are checked in
-// one place rather than left to the caller to have cut correctly. The separator
-// is tested before either run is walked: a candidate that is not a token is
-// usually not one at that character — every digest written behind the prefix is
-// turned away there — and one comparison declines it where up to forty byte
-// tests would.
-func isGrafanaServiceAccountTokenBody(s string) bool {
-	if len(s) != grafanaServiceAccountTokenBodyChars || s[grafanaServiceAccountTokenSecretChars] != grafanaServiceAccountTokenSeparator {
-		return false
+// The counts are kept here as well as the characters so that they are checked
+// in one place rather than left to the caller to have cut correctly, and so
+// that a body the end of the input cut short is read by the same tests as a
+// whole one, as far as it is written: the end of the input answers only where
+// nothing written already has. The separator is tested before either run is
+// walked: a candidate that is not a token is usually not one at that character
+// — every digest written behind the prefix is turned away there — and one
+// comparison declines it where up to forty byte tests would.
+func grafanaServiceAccountTokenBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + grafanaServiceAccountTokenBodyChars
+	s := src[i:min(end, len(src))]
+	if len(s) > grafanaServiceAccountTokenSecretChars && s[grafanaServiceAccountTokenSecretChars] != grafanaServiceAccountTokenSeparator {
+		return 0, false, false
 	}
-	for i := range grafanaServiceAccountTokenSecretChars {
-		if !isBase62Byte(s[i]) {
-			return false
+	for j := range min(len(s), grafanaServiceAccountTokenSecretChars) {
+		if !isBase62Byte(s[j]) {
+			return 0, false, false
 		}
 	}
-	for i := grafanaServiceAccountTokenSecretChars + 1; i < len(s); i++ {
-		if !isGrafanaServiceAccountTokenChecksumByte(s[i]) {
-			return false
+	for j := grafanaServiceAccountTokenSecretChars + 1; j < len(s); j++ {
+		if !isGrafanaServiceAccountTokenChecksumByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // isGrafanaServiceAccountTokenChecksumByte reports whether c is a hexadecimal

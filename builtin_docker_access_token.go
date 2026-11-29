@@ -273,16 +273,16 @@ var dockerAccessToken = newBuiltin("docker-access-token", &dockerAccessTokenTail
 
 		switch {
 		case strings.HasPrefix(src[start:], dockerAccessTokenPersonalPrefix):
-			body := start + len(dockerAccessTokenPersonalPrefix)
-			end := start + dockerAccessTokenPersonalChars
-			if end > len(src) {
-				// The input ends inside the body, and the count is the whole of
-				// what tells a token from any other run written behind the
+			end, ok, cut := dockerAccessTokenPersonalBodyEnd(src, start+len(dockerAccessTokenPersonalPrefix))
+			if cut {
+				// The input ends inside the body with every character written
+				// so far one a body is written in, and the count is the whole
+				// of what tells a token from any other run written behind the
 				// prefix.
 				retain = min(retain, start)
 				continue
 			}
-			if isDockerAccessTokenPersonalBody(src[body:end]) {
+			if ok {
 				spans = append(spans, Span{Start: start, End: end})
 			}
 		case strings.HasPrefix(src[start:], dockerAccessTokenOrganizationPrefix):
@@ -367,23 +367,32 @@ var dockerAccessTokenPrefixes = []string{
 	dockerAccessTokenOrganizationPrefix,
 }
 
-// isDockerAccessTokenPersonalBody reports whether s is the body of a personal
-// access token: exactly dockerAccessTokenPersonalBodyChars characters, all of
-// them in the alphabet a body is written in.
+// dockerAccessTokenPersonalBodyEnd returns where the body of a personal access
+// token standing at i in src ends, whether one stands there at all, and whether
+// the end of the input is what answered that. A body is exactly
+// dockerAccessTokenPersonalBodyChars characters, all of them in the alphabet a
+// body is written in.
 //
-// It is handed the count as well as the characters so that the two are checked
+// The count is kept here as well as the characters so that the two are checked
 // in one place rather than the count being left to the caller to have cut
-// correctly.
-func isDockerAccessTokenPersonalBody(s string) bool {
-	if len(s) != dockerAccessTokenPersonalBodyChars {
-		return false
-	}
-	for i := range len(s) {
-		if !isBase64URLByte(s[i]) {
-			return false
+// correctly, and so that a body the end of the input cut short is read over the
+// same alphabet as a whole one: the end of the input answers only where no
+// character written already has. An organization access token's body needs no
+// such walk of its own, since the run it is read along already stops at the
+// first character the alphabet does not hold and says whether the end of the
+// input is where it stopped.
+func dockerAccessTokenPersonalBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + dockerAccessTokenPersonalBodyChars
+	s := src[i:min(end, len(src))]
+	for j := range len(s) {
+		if !isBase64URLByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // dockerAccessTokenTail is what the scan settles the tail of its input by.

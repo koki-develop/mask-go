@@ -172,6 +172,9 @@ func FuzzBuiltins_retain(f *testing.F) {
 	f.Add("-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAK\n-----END RSA PRIVATE KEY-----\n", 31)
 	f.Add("xoxb-0123456789-0123456789012-0123456789abcdefghijklmn", 5)
 	f.Add("sk-0123T3BlbkFJ0123456789abcdef", 3)
+	f.Add("AKIA0123456789ABCDEF", 10)
+	f.Add("pat0123456789abcd.0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", 18)
+	f.Add("see hf_ tokens\nAKIA12 short\n", 9)
 	f.Add("there is no credential in this sentence", 7)
 	f.Add("", 0)
 

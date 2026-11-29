@@ -448,8 +448,9 @@ func Test_SonarQubeToken_noTokenBeginsInsideAnother(t *testing.T) {
 func Test_SonarQubeToken_settlesACandidateTheInputCutShort(t *testing.T) {
 	// What Find's second result reports on an input ending inside a candidate:
 	// a candidate's own start where a prefix stands with too little of a body
-	// behind it, or where only a piece of a prefix stands. Prose with no
-	// opening at all settles the whole input.
+	// behind it and what is written of that body could still be one, or where
+	// only a piece of a prefix stands. Prose with no opening at all, or with a
+	// candidate whose written body is already no body, settles the whole input.
 	tests := []struct {
 		name   string
 		src    string
@@ -468,6 +469,26 @@ func Test_SonarQubeToken_settlesACandidateTheInputCutShort(t *testing.T) {
 			name:   "a piece of the prefix",
 			src:    "log line with squ",
 			retain: 14,
+		},
+		{
+			// Under another kind, with no body written yet: nothing written
+			// rules it out.
+			name:   "a whole prefix of another kind and nothing behind it",
+			src:    "token sqp_",
+			retain: 6,
+		},
+		{
+			// What is written of the body already carries a character no
+			// body is written with, so no text carrying on from here makes
+			// this a token and nothing is held back.
+			name:   "a body the input cut short, with an uppercase letter in it",
+			src:    "log squ_0123ABCD",
+			retain: len("log squ_0123ABCD"),
+		},
+		{
+			name:   "the prefix with a word behind it, the input cutting the line short",
+			src:    "the sqa_ value",
+			retain: len("the sqa_ value"),
 		},
 		{
 			// No anchor stands anywhere in this text, so the search never
@@ -561,27 +582,36 @@ func Test_sonarQubeTokenChars(t *testing.T) {
 	}
 }
 
-func Test_isSonarQubeTokenBody(t *testing.T) {
+func Test_sonarQubeTokenBodyEnd(t *testing.T) {
 	// The count and the alphabet together, stated over every byte rather than
 	// by example: a body is exactly sonarQubeTokenBodyChars characters and each
-	// of them a lowercase hexadecimal digit.
+	// of them a lowercase hexadecimal digit. A body the end of the input cut
+	// short is read over the same alphabet, and is cut only while every byte
+	// written is one a body carries.
 	body := strings.Repeat("a", sonarQubeTokenBodyChars)
 
-	if !isSonarQubeTokenBody(body) {
-		t.Errorf("isSonarQubeTokenBody(%q) = false, want a body of %d characters to be one", body, sonarQubeTokenBodyChars)
+	if end, ok, cut := sonarQubeTokenBodyEnd(body, 0); !ok || cut || end != len(body) {
+		t.Errorf("sonarQubeTokenBodyEnd(%q) = %d, %v, %v, want a body of %d characters to be one", body, end, ok, cut, sonarQubeTokenBodyChars)
 	}
-	for _, s := range []string{body[:len(body)-1], body + "a"} {
-		if isSonarQubeTokenBody(s) {
-			t.Errorf("isSonarQubeTokenBody(%q) = true, want only %d characters to be a body", s, sonarQubeTokenBodyChars)
-		}
+	if end, ok, _ := sonarQubeTokenBodyEnd(body+"a", 0); !ok || end != len(body) {
+		t.Errorf("sonarQubeTokenBodyEnd(%q) = %d, %v, want the body to end at the count", body+"a", end, ok)
+	}
+	if _, ok, cut := sonarQubeTokenBodyEnd(body[:len(body)-1], 0); ok || !cut {
+		t.Errorf("sonarQubeTokenBodyEnd(%q) = %v, %v, want a body one short to be cut by the end of the input", body[:len(body)-1], ok, cut)
 	}
 
 	for c := range 256 {
 		b := byte(c)
-		src := body[:len(body)-1] + string([]byte{b})
 		want := '0' <= b && b <= '9' || 'a' <= b && b <= 'f'
-		if got := isSonarQubeTokenBody(src); got != want {
-			t.Errorf("isSonarQubeTokenBody(%q) = %v with %q in it, want %v", src, got, b, want)
+
+		src := body[:len(body)-1] + string([]byte{b})
+		if _, ok, cut := sonarQubeTokenBodyEnd(src, 0); ok != want || cut {
+			t.Errorf("sonarQubeTokenBodyEnd(%q) = %v, %v with %q in it, want %v, false", src, ok, cut, b, want)
+		}
+
+		short := "a" + string([]byte{b})
+		if _, ok, cut := sonarQubeTokenBodyEnd(short, 0); ok || cut != want {
+			t.Errorf("sonarQubeTokenBodyEnd(%q) = %v, %v with %q in it, want false, %v", short, ok, cut, b, want)
 		}
 	}
 }

@@ -43,7 +43,7 @@ func CloudflareAPIKey() Pattern { return cloudflareAPIKey }
 //
 // Everything behind the prefix is the other half of the format the tokens are
 // written in, and this scan reads that half rather than spelling it again:
-// cloudflareCredentialBodyChars and isCloudflareCredentialBody in
+// cloudflareCredentialBodyChars and cloudflareCredentialBodyEnd in
 // builtin_cloudflare_api_token.go, where the counts and the two character
 // classes are stated once and carry the vendor's name for that reason. The
 // format page states them once over all three credentials, so neither pattern
@@ -192,15 +192,15 @@ var cloudflareAPIKey = newBuiltin("cloudflare-api-key", &cloudflareAPIKeyTail, f
 			continue
 		}
 
-		body := start + len(cloudflareAPIKeyPrefix)
-		end := body + cloudflareCredentialBodyChars
-		if end > len(src) {
-			// The input ends inside the body, so the checksum that tells this
-			// candidate from a hexadecimal word is not here yet.
+		end, ok, cut := cloudflareCredentialBodyEnd(src, start+len(cloudflareAPIKeyPrefix))
+		if cut {
+			// The input ends inside the body with nothing written yet that
+			// rules it out, so the checksum that tells this candidate from a
+			// hexadecimal word is not here yet.
 			retain = min(retain, start)
 			continue
 		}
-		if isCloudflareCredentialBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}

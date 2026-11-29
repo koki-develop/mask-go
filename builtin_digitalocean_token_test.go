@@ -661,7 +661,8 @@ func Test_DigitalOceanToken_scanIsLinear(t *testing.T) {
 // number, what the second return of Find settles on the three shapes
 // builtin_digitalocean_token.go's rationale on settling names: a prefix
 // standing at the end of the input, a candidate the end of the input cut
-// short, and a whole match with nothing left unsettled behind it.
+// short while what is written of it could still be a token, and a whole match
+// with nothing left unsettled behind it.
 func Test_DigitalOceanToken_holdsATokenTheInputCutShort(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -694,6 +695,24 @@ func Test_DigitalOceanToken_holdsATokenTheInputCutShort(t *testing.T) {
 			name:   "a body the input cuts short of the count",
 			src:    "dop_v1_0123456789abcdef0123456789abcdef0123456789abcdef012345",
 			retain: 0,
+		},
+		{
+			name:   "a whole prefix with no body behind it",
+			src:    "dop_v1_",
+			retain: 0,
+		},
+		{
+			// What is written of the body already carries a character no body
+			// is written with, so no text carrying on from here makes this a
+			// token and nothing is held back.
+			name:   "a body the input cuts short, with a character no body may carry in it",
+			src:    "dop_v1_ tokens",
+			retain: len("dop_v1_ tokens"),
+		},
+		{
+			name:   "a body the input cuts short, with an uppercase hexadecimal digit in it",
+			src:    "dor_v1_0123456789ABCDEF",
+			retain: len("dor_v1_0123456789ABCDEF"),
 		},
 		{
 			// A whole token with more text after it, ending in a byte that

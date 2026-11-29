@@ -89,7 +89,7 @@ func Test_SupabaseSecretKey(t *testing.T) {
 			// Every character the alphabet has, at once: uppercase past F,
 			// lowercase past f, both digits' neighbours and both of the
 			// characters standard base64 leaves out.
-			// Test_isSupabaseKeyBody already holds the helper to this body;
+			// Test_supabaseKeyBodyEnd already holds the helper to this body;
 			// here it stands behind this pattern's own prefix and count.
 			name: "a body spanning the alphabet",
 			src:  "sb_secret_ABCDEFGHIJKLMNOPQRSTUV_wxyz-_09",
@@ -422,8 +422,9 @@ func Test_SupabaseSecretKey_aBase64URLRunBehindThePrefix(t *testing.T) {
 
 func Test_SupabaseSecretKey_holdsAKeyTheInputCutShort(t *testing.T) {
 	// What this scan settles where the input ends inside a candidate: the
-	// candidate's own start, reported but not read, held there until what
-	// comes next either carries the body on to a key or closes it.
+	// candidate's own start while what is written of it could still be a key,
+	// held there until what comes next either carries the body on to a key or
+	// closes it, and the whole input once what is written rules it out.
 	tests := []struct {
 		name       string
 		src        string
@@ -441,6 +442,34 @@ func Test_SupabaseSecretKey_holdsAKeyTheInputCutShort(t *testing.T) {
 			src:        "apikey: sb_sec",
 			wantSpans:  nil,
 			wantRetain: 8,
+		},
+		{
+			name:       "a body cut short past its separator",
+			src:        "apikey: sb_secret_0123456789abcdef012345_0123",
+			wantSpans:  nil,
+			wantRetain: 8,
+		},
+		{
+			// What is written of each of these already rules it out — a
+			// character base64url does not hold, or a character other than
+			// the separator where the separator must stand — so no text
+			// carrying on from here makes it a key and nothing is held back.
+			name:       "a body the input cuts short, with a character outside the alphabet in it",
+			src:        "apikey: sb_secret_0123.",
+			wantSpans:  nil,
+			wantRetain: len("apikey: sb_secret_0123."),
+		},
+		{
+			name:       "a body the input cuts short, with no separator where it must stand",
+			src:        "apikey: sb_secret_0123456789abcdef0123456",
+			wantSpans:  nil,
+			wantRetain: len("apikey: sb_secret_0123456789abcdef0123456"),
+		},
+		{
+			name:       "the prefix with a word behind it, the input cutting the line short",
+			src:        "see sb_secret_ here",
+			wantSpans:  nil,
+			wantRetain: len("see sb_secret_ here"),
 		},
 		{
 			// A whole key followed by ordinary text settles the whole input:
@@ -544,59 +573,83 @@ func Test_supabaseSecretKeyChars(t *testing.T) {
 	}
 }
 
-func Test_isSupabaseKeyBody(t *testing.T) {
-	// The body both halves of this format share, read on its own. It is handed
-	// the count as well as the characters, so a caller that cut the wrong
-	// number of them is answered rather than trusted.
+func Test_supabaseKeyBodyEnd(t *testing.T) {
+	// The body both halves of this format share, read on its own. It keeps the
+	// count as well as the characters, so a body the end of the input cut short
+	// is answered as one rather than trusted or turned away: cut while nothing
+	// written rules it out, and turned away once something written does.
 	tests := []struct {
-		name string
-		s    string
-		want bool
+		name    string
+		src     string
+		wantEnd int
+		wantOK  bool
+		wantCut bool
 	}{
 		{
-			name: "a body",
-			s:    "0123456789abcdef012345_01234567",
-			want: true,
+			name:    "a body",
+			src:     "0123456789abcdef012345_01234567",
+			wantEnd: 31,
+			wantOK:  true,
 		},
 		{
-			name: "a body of every character the alphabet has",
-			s:    "ABCDEFGHIJKLMNOPQRSTUV_wxyz-_09",
-			want: true,
+			name:    "a body of every character the alphabet has",
+			src:     "ABCDEFGHIJKLMNOPQRSTUV_wxyz-_09",
+			wantEnd: 31,
+			wantOK:  true,
 		},
 		{
-			name: "one character short",
-			s:    "0123456789abcdef012345_0123456",
+			// The count is where a body ends, whatever is written behind it.
+			name:    "a body with a character written behind it",
+			src:     "0123456789abcdef012345_012345678",
+			wantEnd: 31,
+			wantOK:  true,
 		},
 		{
-			name: "one character long",
-			s:    "0123456789abcdef012345_012345678",
+			name:    "one character short",
+			src:     "0123456789abcdef012345_0123456",
+			wantCut: true,
+		},
+		{
+			name:    "the random part cut short, before the separator",
+			src:     "0123456789abcdef",
+			wantCut: true,
+		},
+		{
+			name:    "empty",
+			src:     "",
+			wantCut: true,
 		},
 		{
 			name: "no separator",
-			s:    "0123456789abcdef01234501234567",
+			src:  "0123456789abcdef01234501234567",
 		},
 		{
 			name: "the separator a character early",
-			s:    "0123456789abcdef01234_501234567",
+			src:  "0123456789abcdef01234_501234567",
 		},
 		{
 			name: "a hyphen where the separator stands",
-			s:    "0123456789abcdef012345-01234567",
+			src:  "0123456789abcdef012345-01234567",
 		},
 		{
 			name: "a character outside the alphabet",
-			s:    "0123456789abcdef01234._01234567",
+			src:  "0123456789abcdef01234._01234567",
 		},
 		{
-			name: "empty",
-			s:    "",
+			name: "a hyphen where the separator stands, cut short",
+			src:  "0123456789abcdef012345-0",
+		},
+		{
+			name: "a character outside the alphabet, cut short",
+			src:  "0123456789.",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := isSupabaseKeyBody(tt.s); got != tt.want {
-				t.Errorf("isSupabaseKeyBody(%q) = %v, want %v", tt.s, got, tt.want)
+			end, ok, cut := supabaseKeyBodyEnd(tt.src, 0)
+			if end != tt.wantEnd || ok != tt.wantOK || cut != tt.wantCut {
+				t.Errorf("supabaseKeyBodyEnd(%q, 0) = %d, %v, %v, want %d, %v, %v", tt.src, end, ok, cut, tt.wantEnd, tt.wantOK, tt.wantCut)
 			}
 		})
 	}

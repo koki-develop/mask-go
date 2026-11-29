@@ -554,7 +554,7 @@ func Test_ReplicateAPIToken_scanIsLinear(t *testing.T) {
 // Test_ReplicateAPIToken_retain holds the second return of Find to a literal
 // offset, on the two shapes builtin_scan.go names: a piece of the prefix
 // standing at the end of the input, and a candidate the end of the input cut
-// short of the count.
+// short of the count while what is written of it could still be a token.
 func Test_ReplicateAPIToken_retain(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -576,6 +576,26 @@ func Test_ReplicateAPIToken_retain(t *testing.T) {
 			name:       "a candidate the end of the input cut short of the count",
 			src:        "r8_0123456789abcdef0123",
 			wantRetain: 0,
+		},
+		{
+			// What is written of the body already carries a character no body
+			// is written with, so no text carrying on from here makes this a
+			// token and nothing is held back.
+			name:       "a candidate the end of the input cut short, with a character no body may carry in it",
+			src:        "r8_0123-",
+			wantRetain: len("r8_0123-"),
+		},
+		{
+			name:       "a candidate the end of the input cut short, with the character the prefix closes on in it",
+			src:        "r8_0123_",
+			wantRetain: len("r8_0123_"),
+		},
+		{
+			// The candidate cut short by the end of the input, held back from
+			// its own start rather than from the prose in front of it.
+			name:       "a candidate cut short held from its own start rather than further back",
+			src:        "REPLICATE_API_TOKEN=r8_0123",
+			wantRetain: 20,
 		},
 	}
 

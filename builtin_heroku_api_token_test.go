@@ -502,6 +502,76 @@ func Test_HerokuAPIToken_holdsATokenTheInputCutShort(t *testing.T) {
 	if got, want := out.String(), strings.Repeat("*", len(whole)); got != want {
 		t.Errorf("a token written in two pieces came out %q, want %q", got, want)
 	}
+
+	// The rest of what Find's second return settles, which is the offset in
+	// front of which nothing further back can still become a token: a piece of
+	// the prefix standing at the end of the input, or a candidate the end of
+	// the input cut short while what is written of it could still be a token
+	// in either shape. Every character a UUID is written in is base64url, so
+	// no text a UUID could still be read from is text the longer shape has
+	// ruled out, and a candidate alive in one shape alone is alive in the
+	// longer one.
+	tests := []struct {
+		name   string
+		src    string
+		retain int
+	}{
+		{
+			name:   "a piece of the prefix",
+			src:    "HRKU",
+			retain: 0,
+		},
+		{
+			name:   "a body the input cuts short that either shape could still read",
+			src:    "HRKU-0123",
+			retain: 0,
+		},
+		{
+			// A letter no UUID is written in, where a group of hexadecimal
+			// stands, so only the longer shape could still read what is
+			// written, and it can.
+			name:   "a body the input cuts short that only the longer shape could still read",
+			src:    "HRKU-01234567-89ab-cdef-ghij",
+			retain: 0,
+		},
+		{
+			// A separator missing from where a UUID has one, so again only the
+			// longer shape could still read it.
+			name:   "a body the input cuts short past where a uuid needs a separator",
+			src:    "HRKU-0123456789abcdef",
+			retain: 0,
+		},
+		{
+			// What is written already carries a character neither shape is
+			// written in, so no text carrying on from here makes this a token
+			// and nothing is held back.
+			name:   "a body the input cuts short, with a space in it",
+			src:    "HRKU-0123 4567",
+			retain: len("HRKU-0123 4567"),
+		},
+		{
+			name:   "a body the input cuts short, with a dot in it",
+			src:    "HRKU-01234567-89ab.",
+			retain: len("HRKU-01234567-89ab."),
+		},
+		{
+			name:   "the prefix alone at the end of a line",
+			src:    "HEROKU_API_KEY=HRKU-\n",
+			retain: len("HEROKU_API_KEY=HRKU-\n"),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spans, retain := HerokuAPIToken().Find(tt.src)
+			if spans != nil {
+				t.Fatalf("Find(%q) = %v, want no span", tt.src, spans)
+			}
+			if retain != tt.retain {
+				t.Errorf("Find(%q) settled from %d, want %d", tt.src, retain, tt.retain)
+			}
+		})
+	}
 }
 
 func Test_HerokuAPIToken_aTokenBeginningInsideAnother(t *testing.T) {
@@ -802,44 +872,59 @@ func Test_herokuAPITokenChars(t *testing.T) {
 	}
 }
 
-func Test_isHerokuAPITokenBody(t *testing.T) {
+func Test_herokuAPITokenBodyEnd(t *testing.T) {
 	// The count and the character class together, stated over every byte rather
-	// than by example.
+	// than by example, and over a body the end of the input cut short as well as
+	// over a whole one: what is written of a cut body is read by the same test,
+	// so a byte the alphabet forbids rules it out wherever it stands.
 	body := strings.Repeat("a", herokuAPITokenBodyChars)
 
-	if !isHerokuAPITokenBody(body) {
-		t.Errorf("isHerokuAPITokenBody(%q) = false, want a body of %d characters to be one", body, herokuAPITokenBodyChars)
+	if end, ok, cut := herokuAPITokenBodyEnd(body, 0); end != len(body) || !ok || cut {
+		t.Errorf("herokuAPITokenBodyEnd(%q, 0) = %d, %v, %v, want %d, true, false", body, end, ok, cut, len(body))
 	}
-	for _, s := range []string{body[:len(body)-1], body + "a"} {
-		if isHerokuAPITokenBody(s) {
-			t.Errorf("isHerokuAPITokenBody(%q) = true, want only %d characters to be a body", s, herokuAPITokenBodyChars)
-		}
+	if end, ok, cut := herokuAPITokenBodyEnd(body+"a", 0); end != len(body) || !ok || cut {
+		t.Errorf("herokuAPITokenBodyEnd(%q, 0) = %d, %v, %v, want the count to end it at %d", body+"a", end, ok, cut, len(body))
+	}
+	if _, ok, cut := herokuAPITokenBodyEnd(body[:len(body)-1], 0); ok || !cut {
+		t.Errorf("herokuAPITokenBodyEnd(%q, 0) reported ok=%v cut=%v, want a body one short of the count to be cut short", body[:len(body)-1], ok, cut)
 	}
 
 	for i := range herokuAPITokenBodyChars {
 		for c := range 256 {
 			b := byte(c)
-			src := body[:i] + string([]byte{b}) + body[i+1:]
-			if got, want := isHerokuAPITokenBody(src), isBase64URLByte(b); got != want {
-				t.Errorf("isHerokuAPITokenBody(%q) = %v with %q at %d, want %v", src, got, b, i, want)
+			want := isBase64URLByte(b)
+
+			whole := body[:i] + string([]byte{b}) + body[i+1:]
+			if _, ok, cut := herokuAPITokenBodyEnd(whole, 0); ok != want || cut {
+				t.Errorf("herokuAPITokenBodyEnd(%q, 0) reported ok=%v cut=%v with %q at %d, want ok=%v cut=false", whole, ok, cut, b, i, want)
+			}
+
+			if i+1 == herokuAPITokenBodyChars {
+				continue
+			}
+			short := body[:i] + string([]byte{b})
+			if _, ok, cut := herokuAPITokenBodyEnd(short, 0); ok || cut != want {
+				t.Errorf("herokuAPITokenBodyEnd(%q, 0) reported ok=%v cut=%v with %q at %d, want ok=false cut=%v", short, ok, cut, b, i, want)
 			}
 		}
 	}
 }
 
-func Test_isHerokuAPITokenUUIDBody(t *testing.T) {
+func Test_herokuAPITokenUUIDBodyEnd(t *testing.T) {
 	// The layout and the character class together, stated over every byte
 	// rather than by example: a separator stands where the groups put one and
-	// hexadecimal everywhere else.
+	// hexadecimal everywhere else, in a UUID the end of the input cut short as
+	// well as in a whole one.
 	const body = "01234567-89ab-cdef-0123-456789abcdef"
 
-	if !isHerokuAPITokenUUIDBody(body) {
-		t.Errorf("isHerokuAPITokenUUIDBody(%q) = false, want a uuid to be one", body)
+	if end, ok, cut := herokuAPITokenUUIDBodyEnd(body, 0); end != len(body) || !ok || cut {
+		t.Errorf("herokuAPITokenUUIDBodyEnd(%q, 0) = %d, %v, %v, want %d, true, false", body, end, ok, cut, len(body))
 	}
-	for _, s := range []string{body[:len(body)-1], body + "0"} {
-		if isHerokuAPITokenUUIDBody(s) {
-			t.Errorf("isHerokuAPITokenUUIDBody(%q) = true, want only %d characters to be one", s, herokuAPITokenUUIDBodyChars)
-		}
+	if end, ok, cut := herokuAPITokenUUIDBodyEnd(body+"0", 0); end != len(body) || !ok || cut {
+		t.Errorf("herokuAPITokenUUIDBodyEnd(%q, 0) = %d, %v, %v, want the layout to end it at %d", body+"0", end, ok, cut, len(body))
+	}
+	if _, ok, cut := herokuAPITokenUUIDBodyEnd(body[:len(body)-1], 0); ok || !cut {
+		t.Errorf("herokuAPITokenUUIDBodyEnd(%q, 0) reported ok=%v cut=%v, want a uuid one short of the layout to be cut short", body[:len(body)-1], ok, cut)
 	}
 
 	separators := map[int]bool{}
@@ -855,13 +940,22 @@ func Test_isHerokuAPITokenUUIDBody(t *testing.T) {
 	for i := range len(body) {
 		for c := range 256 {
 			b := byte(c)
-			src := body[:i] + string([]byte{b}) + body[i+1:]
 			want := isHerokuAPITokenUUIDByte(b)
 			if separators[i] {
 				want = b == herokuAPITokenUUIDSeparator
 			}
-			if got := isHerokuAPITokenUUIDBody(src); got != want {
-				t.Errorf("isHerokuAPITokenUUIDBody(%q) = %v with %q at %d, want %v", src, got, b, i, want)
+
+			whole := body[:i] + string([]byte{b}) + body[i+1:]
+			if _, ok, cut := herokuAPITokenUUIDBodyEnd(whole, 0); ok != want || cut {
+				t.Errorf("herokuAPITokenUUIDBodyEnd(%q, 0) reported ok=%v cut=%v with %q at %d, want ok=%v cut=false", whole, ok, cut, b, i, want)
+			}
+
+			if i+1 == len(body) {
+				continue
+			}
+			short := body[:i] + string([]byte{b})
+			if _, ok, cut := herokuAPITokenUUIDBodyEnd(short, 0); ok || cut != want {
+				t.Errorf("herokuAPITokenUUIDBodyEnd(%q, 0) reported ok=%v cut=%v with %q at %d, want ok=false cut=%v", short, ok, cut, b, i, want)
 			}
 		}
 	}

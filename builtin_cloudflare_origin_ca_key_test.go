@@ -449,14 +449,17 @@ func Test_CloudflareOriginCAKey_aVersionString(t *testing.T) {
 	// ordinary text rather than anything credential-shaped, and these are the
 	// ones a repository writes.
 	//
-	// What turns all four away is the count, before any of the body is read: a
-	// version string carries nowhere near the hundred and seventy-one characters
-	// a key has behind its prefix, and the fourth case is a hundred and seventy
-	// of them, one short. So none of these holds the body walk to anything, and
-	// they are written out for the shapes rather than for the rejection.
+	// What turns the first three away is the body, read as far as it is
+	// written: each carries a character no run holds, or a hyphen where the
+	// first run still wants hexadecimal, well short of the hundred and
+	// seventy-one characters a key has behind its prefix. The fourth carries
+	// nothing wrong and is a hundred and seventy of them, one short, so what
+	// turns it away is the count. These are written out for the shapes and ask
+	// for no span; Test_CloudflareOriginCAKey_holdsAKeyTheInputCutShort states
+	// what the first three settle, and
 	// Test_CloudflareOriginCAKey_rejectedByTheBodyRatherThanByTheEndOfTheInput
-	// is where a version string is written into a line long enough for the walk
-	// to run and the grammar to be what reports it.
+	// is where a version string is written into a line running on past a key's
+	// width.
 	tests := []struct {
 		name string
 		src  string
@@ -493,18 +496,18 @@ func Test_CloudflareOriginCAKey_aVersionString(t *testing.T) {
 
 func Test_CloudflareOriginCAKey_rejectedByTheBodyRatherThanByTheEndOfTheInput(t *testing.T) {
 	// A candidate shorter than a key is turned away twice over, and the two are
-	// not the same rejection. The scan reaches the body only where a hundred
-	// and seventy-one characters stand behind the prefix; short of that it
-	// reports the candidate and reads nothing of it, which is what
-	// Test_CloudflareOriginCAKey_holdsAKeyTheInputCutShort states. So a case
-	// that stops at the end of its own input leaves the counts and the
-	// separator untested: a scan reading no body at all would pass it.
+	// not the same rejection. A body the end of the input cut short is read as
+	// far as it is written and held while nothing written rules it out, which
+	// is what Test_CloudflareOriginCAKey_holdsAKeyTheInputCutShort states. So a
+	// case that stops at the end of its own input leaves the counts untested
+	// wherever every character of it could still stand where it is written: a
+	// scan reading the characters and never the counts would pass it.
 	//
-	// Each case here writes text behind the candidate, which is the only
-	// arrangement where the body walk runs and the grammar is what reports the
-	// rejection. What says the walk ran is the second return: the input is
-	// settled to its end, where the same value with nothing behind it settles
-	// where the candidate opened.
+	// Each case here writes text behind the candidate, which is the
+	// arrangement where the body walk runs to the counts and the grammar is
+	// what reports the rejection. What says the walk ran is the second return:
+	// the input is settled to its end, where a run short of its count with
+	// nothing behind it is held where the candidate opened.
 	tests := []struct {
 		name string
 		src  string
@@ -680,8 +683,9 @@ func Test_CloudflareOriginCAKey_scanIsLinear(t *testing.T) {
 // Test_CloudflareOriginCAKey_holdsAKeyTheInputCutShort states, with a literal
 // number, what the second return of Find settles on the three shapes
 // builtin_cloudflare_origin_ca_key.go's rationale on settling names: a prefix
-// standing at the end of the input, a candidate the end of the input cut short,
-// and a whole match with nothing left unsettled behind it.
+// standing at the end of the input, a candidate the end of the input cut short
+// while what is written of it could still be a key, and a whole match with
+// nothing left unsettled behind it.
 func Test_CloudflareOriginCAKey_holdsAKeyTheInputCutShort(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -714,16 +718,52 @@ func Test_CloudflareOriginCAKey_holdsAKeyTheInputCutShort(t *testing.T) {
 			retain: 0,
 		},
 		{
+			// A first run whole with the separator not yet written, which more
+			// text could still put where it belongs.
+			name:   "a first run the input cuts short before the separator",
+			src:    "v1.0-0123456789abcdef01234567",
+			retain: 0,
+		},
+		{
 			// The same, with a candidate that had already failed: the first
 			// character of its first run is a letter past f, so no text
-			// carrying on from here could have made it a key. The scan settles
-			// where the candidate opened all the same, which is the decision
-			// builtin_scan.go argues — reading what is written of a truncated
-			// candidate would cost a second grammar, and a few bytes at the end
-			// of a write are not worth one.
+			// carrying on from here could make it a key and nothing is held
+			// back.
 			name:   "a body the input cuts short, already carrying a character no run holds",
 			src:    "v1.0-g123456789abcdef01234567-0123456789ab",
-			retain: 0,
+			retain: len("v1.0-g123456789abcdef01234567-0123456789ab"),
+		},
+		{
+			// The other ways what is written of a body rules it out — a
+			// character other than the separator where the separator must
+			// stand, a separator inside the first run, a character no run holds
+			// in the second — settle the input the same way.
+			name:   "a first run the input cuts short, with a hexadecimal digit where the separator stands",
+			src:    "v1.0-0123456789abcdef012345670",
+			retain: len("v1.0-0123456789abcdef012345670"),
+		},
+		{
+			name:   "a second run the input cuts short, with an uppercase digit in it",
+			src:    "v1.0-0123456789abcdef01234567-0123A",
+			retain: len("v1.0-0123456789abcdef01234567-0123A"),
+		},
+		{
+			// The version strings the rationale names, each ending the input.
+			// What is written of each already carries a character no run holds
+			// or a hyphen inside the first run, so none of them is held.
+			name:   "a pre-release version at the end of the input",
+			src:    "released as v1.0-beta",
+			retain: len("released as v1.0-beta"),
+		},
+		{
+			name:   "a release candidate at the end of the input",
+			src:    "released as v1.0-rc1",
+			retain: len("released as v1.0-rc1"),
+		},
+		{
+			name:   "the output of git describe at the end of the input",
+			src:    "built from v1.0-12-g0123abc",
+			retain: len("built from v1.0-12-g0123abc"),
 		},
 		{
 			// A whole key with more text after it, ending in a byte that opens

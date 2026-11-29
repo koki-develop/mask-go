@@ -246,16 +246,17 @@ var honeycombAPIKey = newBuiltinFilteredOn("honeycomb-api-key", honeycombAPIKeyL
 			continue
 		}
 
-		body := start + honeycombAPIKeyOpeningChars
-		end := body + kind.chars
-		if end > len(src) {
-			// The input ends inside this candidate, so the counts that are the
-			// whole of what tells it from anything else written behind an
-			// opening cannot be taken here.
+		end, ok, cut := honeycombAPIKeyBodyEnd(src, start+honeycombAPIKeyOpeningChars, kind)
+		if cut {
+			// The input ends inside this candidate with nothing written yet
+			// that rules it out, so the counts that are the whole of what tells
+			// it from anything else written behind an opening cannot be taken
+			// here. The opening has already named the kind, so there is one
+			// layout a cut body is read against and not three.
 			retain = min(retain, start)
 			continue
 		}
-		if isHoneycombAPIKeyBody(src[body:end], kind.divided) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -413,16 +414,37 @@ func opensHoneycombAPIKeyAt(src string, i int) (kind honeycombAPIKeyKind, opens,
 // key is made.
 func isHoneycombAPIKeyAssignedByte(c byte) bool { return 'a' <= c && c <= 'z' }
 
-// isHoneycombAPIKeyBody reports whether s is the body of a key of a kind
-// divided or not: the key ID and the secret, with the colon between them where
-// the kind writes one.
-func isHoneycombAPIKeyBody(s string, divided bool) bool {
-	if divided {
-		return s[honeycombAPIKeyIDChars] == honeycombAPIKeyDivider &&
-			isHoneycombAPIKeyRun(s[:honeycombAPIKeyIDChars]) &&
-			isHoneycombAPIKeyRun(s[honeycombAPIKeyIDChars+1:])
+// honeycombAPIKeyBodyEnd returns where the body of a key of kind k standing at
+// i in src ends, whether one stands there at all, and whether the end of the
+// input is what answered that. A body is the key ID and the secret, with the
+// colon between them where the kind writes one.
+//
+// The count is kept here as well as the characters so that a body the end of
+// the input cut short is read by the same tests as a whole one, as far as it is
+// written: the end of the input answers only where nothing written already has.
+// The colon of a divided kind is tested before either run is walked, since one
+// comparison turns away what up to fifty-eight byte tests would.
+func honeycombAPIKeyBodyEnd(src string, i int, k honeycombAPIKeyKind) (int, bool, bool) {
+	end := i + k.chars
+	s := src[i:min(end, len(src))]
+	if k.divided {
+		if len(s) > honeycombAPIKeyIDChars && s[honeycombAPIKeyIDChars] != honeycombAPIKeyDivider {
+			return 0, false, false
+		}
+		id := s[:min(len(s), honeycombAPIKeyIDChars)]
+		if !isHoneycombAPIKeyRun(id) {
+			return 0, false, false
+		}
+		if len(s) > honeycombAPIKeyIDChars+1 && !isHoneycombAPIKeyRun(s[honeycombAPIKeyIDChars+1:]) {
+			return 0, false, false
+		}
+	} else if !isHoneycombAPIKeyRun(s) {
+		return 0, false, false
 	}
-	return isHoneycombAPIKeyRun(s)
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // isHoneycombAPIKeyRun reports whether the whole of s is written in the

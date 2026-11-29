@@ -577,7 +577,7 @@ func Test_SentryAuthToken_aDigestBehindThePrefix(t *testing.T) {
 // Test_SentryAuthToken_retain holds the second return of Find to a literal
 // offset, on the two shapes builtin_scan.go names: a piece of a prefix
 // standing at the end of the input, and a candidate the end of the input cut
-// short.
+// short while what is written of it could still be a token.
 func Test_SentryAuthToken_retain(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -608,6 +608,53 @@ func Test_SentryAuthToken_retain(t *testing.T) {
 			name:       "an organization candidate cut short inside its payload",
 			src:        "sntrys_0123456789",
 			wantRetain: 0,
+		},
+		{
+			// A single pad leaves room for a second, and the payload it
+			// would close is a whole group.
+			name:       "an organization payload cut short after padding that can still reach the group",
+			src:        "sntrys_01=",
+			wantRetain: 0,
+		},
+		{
+			name:       "an organization candidate cut short inside its secret",
+			src:        "token sntrys_0123456789abcdefghijklmnopqrstuv_0123456789",
+			wantRetain: 6,
+		},
+		{
+			// What is written of each of these already rules it out — a
+			// character no hexadecimal body carries, a payload whose padding
+			// has closed it short of base64's group, a character no secret
+			// carries — so no text carrying on from here makes any of them a
+			// token and nothing is held back.
+			name:       "a hexadecimal body the end of the input cut short, with a letter past f in it",
+			src:        "sntryu_0123g",
+			wantRetain: len("sntryu_0123g"),
+		},
+		{
+			name:       "a hexadecimal body the end of the input cut short, written in uppercase",
+			src:        "see sntrya_ABCD",
+			wantRetain: len("see sntrya_ABCD"),
+		},
+		{
+			name:       "an organization payload the end of the input cut short, padded past the group",
+			src:        "sntrys_0123=",
+			wantRetain: len("sntrys_0123="),
+		},
+		{
+			name:       "an organization payload the end of the input cut short, padded twice short of the group",
+			src:        "sntrys_01234==",
+			wantRetain: len("sntrys_01234=="),
+		},
+		{
+			name:       "an organization secret the end of the input cut short, with a hyphen in it",
+			src:        "sntrys_0123_0123-",
+			wantRetain: len("sntrys_0123_0123-"),
+		},
+		{
+			name:       "an organization secret the end of the input cut short, with padding in it",
+			src:        "sntrys_0123_0123=",
+			wantRetain: len("sntrys_0123_0123="),
 		},
 	}
 

@@ -213,15 +213,15 @@ var databricksPersonalAccessToken = newBuiltin("databricks-personal-access-token
 			continue
 		}
 
-		body := start + len(databricksPersonalAccessTokenPrefix)
-		bodyEnd := start + databricksPersonalAccessTokenChars
-		if bodyEnd > len(src) {
-			// The input ends inside the body, and the count is the whole of
-			// what tells a token from any other run written behind the prefix.
+		_, ok, cut := databricksPersonalAccessTokenBodyEnd(src, start+len(databricksPersonalAccessTokenPrefix))
+		if cut {
+			// The input ends inside the body with every character written so
+			// far one a body is written in, and the count is the whole of what
+			// tells a token from any other run written behind the prefix.
 			retain = min(retain, start)
 			continue
 		}
-		if !isDatabricksPersonalAccessTokenBody(src[body:bodyEnd]) {
+		if !ok {
 			continue
 		}
 
@@ -283,23 +283,31 @@ const (
 	databricksPersonalAccessTokenSuffixedChars = databricksPersonalAccessTokenChars + databricksPersonalAccessTokenSuffixChars
 )
 
-// isDatabricksPersonalAccessTokenBody reports whether s is everything behind
-// the prefix of a token up to the tail: exactly
-// databricksPersonalAccessTokenBodyChars lowercase hexadecimal characters.
+// databricksPersonalAccessTokenBodyEnd returns where the body standing at i in
+// src ends, whether one stands there at all, and whether the end of the input
+// is what answered that. A body is everything behind the prefix of a token up
+// to the tail: exactly databricksPersonalAccessTokenBodyChars lowercase
+// hexadecimal characters.
 //
-// It is handed the count as well as the characters so that the two are checked
+// The count is kept here as well as the characters so that the two are checked
 // in one place rather than the count being left to the caller to have cut
-// correctly.
-func isDatabricksPersonalAccessTokenBody(s string) bool {
-	if len(s) != databricksPersonalAccessTokenBodyChars {
-		return false
-	}
-	for i := range len(s) {
-		if !isDatabricksPersonalAccessTokenBodyByte(s[i]) {
-			return false
+// correctly, and so that a body the end of the input cut short is read over the
+// same alphabet as a whole one: the end of the input answers only where no
+// character written already has. The tail is not read here; whether the end of
+// the input leaves it open is databricksPersonalAccessTokenEnd's to say, and it
+// is asked only of a body that is whole.
+func databricksPersonalAccessTokenBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + databricksPersonalAccessTokenBodyChars
+	s := src[i:min(end, len(src))]
+	for j := range len(s) {
+		if !isDatabricksPersonalAccessTokenBodyByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // isDatabricksPersonalAccessTokenBodyByte reports whether c is a lowercase

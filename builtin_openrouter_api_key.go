@@ -216,15 +216,16 @@ var openRouterAPIKey = newBuiltin("openrouter-api-key", &openRouterAPIKeyTail, f
 		// candidate beginning at the body, which is the first one left.
 		offset = body + openRouterAPIKeyAnchorIndex
 
-		end := start + openRouterAPIKeyChars
-		if end > len(src) {
-			// The input ends inside this candidate, so the count that is the
+		end, ok, cut := openRouterAPIKeyBodyEnd(src, body)
+		if cut {
+			// The input ends inside this candidate with every character
+			// written so far a hexadecimal digit, so the count that is the
 			// whole of what tells it from anything else written behind the
 			// prefix cannot be taken here.
 			retain = min(retain, start)
 			continue
 		}
-		if isOpenRouterAPIKeyBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -266,21 +267,28 @@ const (
 	openRouterAPIKeyChars = len(openRouterAPIKeyPrefix) + openRouterAPIKeyBodyChars
 )
 
-// isOpenRouterAPIKeyBody reports whether s is everything behind the prefix of a
-// key: exactly openRouterAPIKeyBodyChars hexadecimal digits.
+// openRouterAPIKeyBodyEnd returns where everything behind the prefix of a key
+// standing at i in src ends, whether it stands there at all, and whether the
+// end of the input is what answered that. A body is exactly
+// openRouterAPIKeyBodyChars hexadecimal digits.
 //
-// It is handed the count as well as the characters so that the two are checked
-// in one place rather than the count left to the caller to have cut correctly.
-func isOpenRouterAPIKeyBody(s string) bool {
-	if len(s) != openRouterAPIKeyBodyChars {
-		return false
-	}
-	for i := range len(s) {
-		if !isOpenRouterAPIKeyBodyByte(s[i]) {
-			return false
+// The count is kept here as well as the characters so that the two are checked
+// in one place rather than the count left to the caller to have cut correctly,
+// and so that a body the end of the input cut short is read over the same
+// alphabet as a whole one: the end of the input answers only where no
+// character written already has.
+func openRouterAPIKeyBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + openRouterAPIKeyBodyChars
+	s := src[i:min(end, len(src))]
+	for j := range len(s) {
+		if !isOpenRouterAPIKeyBodyByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // isOpenRouterAPIKeyBodyByte reports whether c is a hexadecimal digit, which is

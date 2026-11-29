@@ -203,22 +203,30 @@ var tencentCloudSecretID = newBuiltin("tencentcloud-secret-id", &tencentCloudSec
 		// The temporary shape first, whole, for the reason the rationale gives:
 		// the shorter shape is its opening, so a scan settling on the shorter
 		// one would report a span inside a value and release the rest of it.
-		if end := body + tencentCloudSecretIDTemporaryBodyChars; end > len(src) {
-			// The input ends inside this candidate, so the count that is the
-			// whole of what tells it from anything else written behind the
-			// prefix cannot be taken here. What is written of it is not read
-			// before giving up on it, which builtin_scan.go argues once for
-			// every scan. The shorter shape is tried all the same: it may be
-			// whole where this one is not, and the span it reports is one this
-			// candidate would widen — which is why the text is held from here
-			// either way.
-			retain = min(retain, start)
-		} else if isTencentCloudSecretIDTemporaryBody(src[body:end]) {
+		end, ok, cut := tencentCloudSecretIDTemporaryBodyEnd(src, body)
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 			continue
 		}
+		if cut {
+			// The input ends inside this candidate with every character
+			// written so far one the longer body is written in, so the count
+			// that is the whole of what tells it from anything else written
+			// behind the prefix cannot be taken here. The shorter shape is
+			// tried all the same: it may be whole where this one is not, and
+			// the span it reports is one this candidate would widen — which is
+			// why the text is held from here either way.
+			retain = min(retain, start)
+		}
 
-		if end := body + tencentCloudSecretIDBodyChars; end <= len(src) && isTencentCloudSecretIDBody(src[body:end]) {
+		// The shorter shape is held on the same terms where the input ends
+		// inside it, though its alphabet being inside the longer one's means
+		// the longer reading has held the candidate already wherever this one
+		// is cut: holding it here as well keeps each shape answering for
+		// itself rather than leaning on that.
+		if end, ok, cut := tencentCloudSecretIDBodyEnd(src, body); cut {
+			retain = min(retain, start)
+		} else if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -258,46 +266,58 @@ const (
 // prefixTail (builtin_scan.go) says what that is and why it is built once.
 var tencentCloudSecretIDTail = newPrefixTail(tencentCloudSecretIDPrefix)
 
-// isTencentCloudSecretIDBody reports whether s is everything behind the prefix
-// of a SecretId naming an account or a sub-user: exactly
-// tencentCloudSecretIDBodyChars characters of the letters of both cases and the
-// digits.
+// tencentCloudSecretIDBodyEnd returns where everything behind the prefix of a
+// SecretId naming an account or a sub-user, standing at i in src, ends, whether
+// it stands there at all, and whether the end of the input is what answered
+// that. That is exactly tencentCloudSecretIDBodyChars characters of the letters
+// of both cases and the digits.
 //
-// It is handed the count as well as the characters so that the two are checked
+// The count is kept here as well as the characters so that the two are checked
 // in one place rather than the count being left to the caller to have cut
-// correctly.
+// correctly, and so that a body the end of the input cut short is read over the
+// same alphabet as a whole one: the end of the input answers only where no
+// character written already has.
 //
 // The alphabet is the shared one in builtin_scan.go rather than a test of this
 // scan's own: it is the same base62, and a scan spelling it again here could
 // come to disagree with the other scans reading it about what it holds.
-func isTencentCloudSecretIDBody(s string) bool {
-	if len(s) != tencentCloudSecretIDBodyChars {
-		return false
+func tencentCloudSecretIDBodyEnd(src string, i int) (int, bool, bool) {
+	s := src[i:]
+	if len(s) > tencentCloudSecretIDBodyChars {
+		s = s[:tencentCloudSecretIDBodyChars]
 	}
-	for i := range len(s) {
-		if !isBase62Byte(s[i]) {
-			return false
+	for j := range len(s) {
+		if !isBase62Byte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if len(s) < tencentCloudSecretIDBodyChars {
+		return 0, false, true
+	}
+	return i + tencentCloudSecretIDBodyChars, true, false
 }
 
-// isTencentCloudSecretIDTemporaryBody reports whether s is everything behind the
-// prefix of a temporary SecretId: exactly
-// tencentCloudSecretIDTemporaryBodyChars characters of base64url.
+// tencentCloudSecretIDTemporaryBodyEnd returns where everything behind the
+// prefix of a temporary SecretId, standing at i in src, ends, whether it stands
+// there at all, and whether the end of the input is what answered that. That is
+// exactly tencentCloudSecretIDTemporaryBodyChars characters of base64url.
 //
-// The count is checked here for the reason isTencentCloudSecretIDBody gives,
-// and the alphabet is the shared one for the same reason: the hyphen and the
+// The count is kept here for the reason tencentCloudSecretIDBodyEnd gives, and
+// the alphabet is the shared one for the same reason: the hyphen and the
 // underscore the longer body carries are what base64url holds over base62, and
 // this scan is no place to spell that difference a second time.
-func isTencentCloudSecretIDTemporaryBody(s string) bool {
-	if len(s) != tencentCloudSecretIDTemporaryBodyChars {
-		return false
+func tencentCloudSecretIDTemporaryBodyEnd(src string, i int) (int, bool, bool) {
+	s := src[i:]
+	if len(s) > tencentCloudSecretIDTemporaryBodyChars {
+		s = s[:tencentCloudSecretIDTemporaryBodyChars]
 	}
-	for i := range len(s) {
-		if !isBase64URLByte(s[i]) {
-			return false
+	for j := range len(s) {
+		if !isBase64URLByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if len(s) < tencentCloudSecretIDTemporaryBodyChars {
+		return 0, false, true
+	}
+	return i + tencentCloudSecretIDTemporaryBodyChars, true, false
 }

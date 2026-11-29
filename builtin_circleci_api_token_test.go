@@ -456,7 +456,8 @@ func Test_CircleCIAPIToken_theOlderFormat(t *testing.T) {
 // Test_CircleCIAPIToken_settlesWhatTheInputCutShort holds Find's second
 // return to the offset in front of which nothing further back can still
 // become a token, which is either a piece of a prefix standing at the end of
-// the input or a candidate the end of the input cut short. Both counts here
+// the input or a candidate the end of the input cut short while what is
+// written of it could still be a token. Both counts here
 // are read exactly rather than as floors, so a token reaching the end of the
 // input is a finished value and settles as it stands: a further character
 // could not carry it, where a count read as a floor would leave the run open
@@ -487,6 +488,36 @@ func Test_CircleCIAPIToken_settlesWhatTheInputCutShort(t *testing.T) {
 			name: "a tail the end of the input cut short",
 			src:  "CCIPAT_0123456789abcdef012345_01234",
 			want: 0,
+		},
+		{
+			name: "a tail of the project kind the end of the input cut short",
+			src:  "CCIPRJ_0123456789abcdef012345_01234",
+			want: 0,
+		},
+		{
+			// What is written of each of these already rules it out — a
+			// character the middle is not written in, no separator where the
+			// middle must end, a character outside hexadecimal in the tail — so
+			// no text carrying on from here makes any of them a token and
+			// nothing is held back.
+			name: "a middle the end of the input cut short, with a character no middle may carry in it",
+			src:  "CCIPAT_0123-",
+			want: len("CCIPAT_0123-"),
+		},
+		{
+			name: "a middle with no separator behind it, cut short",
+			src:  "CCIPAT_0123456789abcdef0123456",
+			want: len("CCIPAT_0123456789abcdef0123456"),
+		},
+		{
+			name: "a tail the end of the input cut short, with a character outside hexadecimal in it",
+			src:  "CCIPRJ_0123456789abcdef012345_0123g",
+			want: len("CCIPRJ_0123456789abcdef012345_0123g"),
+		},
+		{
+			name: "a whole prefix with prose behind it",
+			src:  "export CCIPAT_ tokens",
+			want: len("export CCIPAT_ tokens"),
 		},
 		{
 			// A whole token reaching the end of the input. Nothing is read

@@ -564,10 +564,12 @@ func Test_SupabaseAccessToken_theOtherSupabaseCredentials(t *testing.T) {
 
 func Test_SupabaseAccessToken_holdsATokenTheInputCutShort(t *testing.T) {
 	// What this scan settles where the input ends inside a candidate: the
-	// candidate's own start, held there until what comes next either carries
-	// the body on to a token or closes it. builtin_scan.go and
-	// .claude/rules/builtin-patterns.md say why a scan may report the
-	// candidate but not read what is written of it.
+	// candidate's own start while what is written of it could still be a
+	// token in either form, held there until what comes next either carries
+	// the body on to a token or closes it, and the whole input once what is
+	// written rules out both. builtin_scan.go and
+	// .claude/rules/builtin-patterns.md say why a scan reads what is written
+	// of a candidate the input cut short rather than holding it unread.
 	tests := []struct {
 		name       string
 		src        string
@@ -575,9 +577,9 @@ func Test_SupabaseAccessToken_holdsATokenTheInputCutShort(t *testing.T) {
 		wantRetain int
 	}{
 		{
-			// A body cut three characters short of the count. The candidate
-			// is reported, not read, so its start is held rather than
-			// released.
+			// A body cut three characters short of the count, every
+			// character of it one a body is written in, so its start is held
+			// rather than released.
 			name:       "a body the input cuts short",
 			src:        "the token is sbp_0123456789abcdef0123456789abcdef0123",
 			wantSpans:  nil,
@@ -590,6 +592,50 @@ func Test_SupabaseAccessToken_holdsATokenTheInputCutShort(t *testing.T) {
 			src:        "the token is sbp_oau",
 			wantSpans:  nil,
 			wantRetain: 13,
+		},
+		{
+			// Neither form has chosen yet: the prefix alone could open
+			// either of them.
+			name:       "the prefix alone",
+			src:        "the token is sbp_",
+			wantSpans:  nil,
+			wantRetain: 13,
+		},
+		{
+			name:       "a body behind the marker the input cuts short",
+			src:        "sbp_oauth_0123abcd",
+			wantSpans:  nil,
+			wantRetain: 0,
+		},
+		{
+			// What is written of each of these already rules out both forms
+			// — a character no body is written with behind the prefix or
+			// behind the marker, or a marker that turns into something else
+			// with the letter that leaves the shorter reading no digit — so no
+			// text carrying on from here makes it a token and nothing is held
+			// back.
+			name:       "a body the input cuts short, with an uppercase letter in it",
+			src:        "sbp_0123ABCD",
+			wantSpans:  nil,
+			wantRetain: len("sbp_0123ABCD"),
+		},
+		{
+			name:       "a body behind the marker the input cuts short, with a letter past f in it",
+			src:        "sbp_oauth_0123g",
+			wantSpans:  nil,
+			wantRetain: len("sbp_oauth_0123g"),
+		},
+		{
+			name:       "a marker turning into something else, cut short",
+			src:        "sbp_oax",
+			wantSpans:  nil,
+			wantRetain: len("sbp_oax"),
+		},
+		{
+			name:       "the prefix with a word behind it, the input cutting the line short",
+			src:        "see sbp_ here",
+			wantSpans:  nil,
+			wantRetain: len("see sbp_ here"),
 		},
 		{
 			// A whole token followed by ordinary text settles the whole
@@ -758,28 +804,39 @@ func Test_isSupabaseAccessTokenSecretByte(t *testing.T) {
 	}
 }
 
-func Test_isSupabaseAccessTokenSecret(t *testing.T) {
+func Test_supabaseAccessTokenSecretEnd(t *testing.T) {
 	// The count and the character class together, stated over every byte rather
-	// than by example.
+	// than by example. A secret the end of the input cut short is read over the
+	// same class, and is cut only while every byte written is one a body
+	// carries.
 	body := strings.Repeat("a", supabaseAccessTokenSecretChars)
 
-	if !isSupabaseAccessTokenSecret(body) {
-		t.Errorf("isSupabaseAccessTokenSecret(%q) = false, want a run of %d characters to be one", body, supabaseAccessTokenSecretChars)
+	if end, ok, cut := supabaseAccessTokenSecretEnd(body, 0); !ok || cut || end != len(body) {
+		t.Errorf("supabaseAccessTokenSecretEnd(%q) = %d, %v, %v, want a run of %d characters to be one", body, end, ok, cut, supabaseAccessTokenSecretChars)
 	}
-	for _, s := range []string{body[:len(body)-1], body + "a"} {
-		if isSupabaseAccessTokenSecret(s) {
-			t.Errorf("isSupabaseAccessTokenSecret(%q) = true, want only %d characters to be one", s, supabaseAccessTokenSecretChars)
-		}
+	if end, ok, _ := supabaseAccessTokenSecretEnd(body+"a", 0); !ok || end != len(body) {
+		t.Errorf("supabaseAccessTokenSecretEnd(%q) = %d, %v, want the secret to end at the count", body+"a", end, ok)
+	}
+	if _, ok, cut := supabaseAccessTokenSecretEnd(body[:len(body)-1], 0); ok || !cut {
+		t.Errorf("supabaseAccessTokenSecretEnd(%q) = %v, %v, want a run one short to be cut by the end of the input", body[:len(body)-1], ok, cut)
 	}
 
 	for i := range supabaseAccessTokenSecretChars {
 		for c := range 256 {
 			b := byte(c)
-			src := body[:i] + string([]byte{b}) + body[i+1:]
-
 			want := isSupabaseAccessTokenSecretByte(b)
-			if got := isSupabaseAccessTokenSecret(src); got != want {
-				t.Errorf("isSupabaseAccessTokenSecret(%q) = %v with %q at %d, want %v", src, got, b, i, want)
+
+			src := body[:i] + string([]byte{b}) + body[i+1:]
+			if _, ok, cut := supabaseAccessTokenSecretEnd(src, 0); ok != want || cut {
+				t.Errorf("supabaseAccessTokenSecretEnd(%q) = %v, %v with %q at %d, want %v, false", src, ok, cut, b, i, want)
+			}
+
+			if i+1 == supabaseAccessTokenSecretChars {
+				continue
+			}
+			short := body[:i] + string([]byte{b})
+			if _, ok, cut := supabaseAccessTokenSecretEnd(short, 0); ok || cut != want {
+				t.Errorf("supabaseAccessTokenSecretEnd(%q) = %v, %v with %q at %d, want false, %v", short, ok, cut, b, i, want)
 			}
 		}
 	}

@@ -557,18 +557,70 @@ func Test_PaddleAPIKey_settlesAWholeKey(t *testing.T) {
 }
 
 func Test_PaddleAPIKey_holdsAKeyTheInputCutShort(t *testing.T) {
-	// The other side of the same decision. A candidate one character short of
-	// the third segment's count is not a key, but more text could still
-	// complete it, so the scan holds the candidate open from its own start
-	// rather than reporting the whole input settled.
-	src := "pdl_live_apikey_0123456789abcdef0123456789_0123456789abcdef012345_01"
-
-	spans, retain := PaddleAPIKey().Find(src)
-	if len(spans) != 0 {
-		t.Errorf("Find(%q) = %v, want no span", src, spans)
+	// The other side of the same decision. A candidate the end of the input
+	// cut short is not a key, but while what is written of it could still be
+	// one more text could complete it, so the scan holds the candidate open
+	// from its own start rather than reporting the whole input settled. Where
+	// what is written already rules it out — a character a segment is not
+	// written in, a separator missing from where one must stand — no text
+	// carrying on from it makes a key, and the whole input is settled.
+	tests := []struct {
+		name   string
+		src    string
+		retain int
+	}{
+		{
+			name:   "a candidate one character short of the third segment's count",
+			src:    "pdl_live_apikey_0123456789abcdef0123456789_0123456789abcdef012345_01",
+			retain: 0,
+		},
+		{
+			name:   "a sandbox candidate cut short in its first segment",
+			src:    "pdl_sdbx_apikey_0123",
+			retain: 0,
+		},
+		{
+			name:   "a candidate cut short, with an uppercase letter in the first segment",
+			src:    "pdl_live_apikey_0123ABC",
+			retain: len("pdl_live_apikey_0123ABC"),
+		},
+		{
+			name:   "a candidate cut short, with no separator behind the first segment",
+			src:    "pdl_live_apikey_0123456789abcdef0123456789a",
+			retain: len("pdl_live_apikey_0123456789abcdef0123456789a"),
+		},
+		{
+			name:   "a candidate cut short, with a character no second segment may carry in it",
+			src:    "pdl_live_apikey_0123456789abcdef0123456789_0123-",
+			retain: len("pdl_live_apikey_0123456789abcdef0123456789_0123-"),
+		},
+		{
+			name:   "a candidate cut short, with no separator behind the second segment",
+			src:    "pdl_live_apikey_0123456789abcdef0123456789_0123456789abcdef012345x",
+			retain: len("pdl_live_apikey_0123456789abcdef0123456789_0123456789abcdef012345x"),
+		},
+		{
+			name:   "a candidate cut short, with a character no third segment may carry in it",
+			src:    "pdl_live_apikey_0123456789abcdef0123456789_0123456789abcdef012345_0-",
+			retain: len("pdl_live_apikey_0123456789abcdef0123456789_0123456789abcdef012345_0-"),
+		},
+		{
+			name:   "the prefix alone at the end of a line",
+			src:    "PADDLE_API_KEY=pdl_live_apikey_\n",
+			retain: len("PADDLE_API_KEY=pdl_live_apikey_\n"),
+		},
 	}
-	if retain != 0 {
-		t.Errorf("Find(%q) settled from %d, want 0", src, retain)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spans, retain := PaddleAPIKey().Find(tt.src)
+			if len(spans) != 0 {
+				t.Errorf("Find(%q) = %v, want no span", tt.src, spans)
+			}
+			if retain != tt.retain {
+				t.Errorf("Find(%q) settled from %d, want %d", tt.src, retain, tt.retain)
+			}
+		})
 	}
 }
 

@@ -388,9 +388,9 @@ func awsSecretAccessKeySpaceEnd(src string, i int) int {
 // write it out yet.
 //
 // A run already past the count is settled wherever it ends, the end of the
-// input included, and that is the one place this walk reads a candidate the end
-// cut short rather than giving up on it. What it reads there is the walk above
-// and nothing else — the same alphabet against the same count — so it is the
+// input included: the end of the input cut that candidate short, but what is
+// written of it already rules it out. What it reads there is the walk above and
+// nothing else — the same alphabet against the same count — so it is the
 // grammar this file already states rather than a second one kept beside it.
 //
 // What that buys is the whole of a run rather than a few bytes. Text written

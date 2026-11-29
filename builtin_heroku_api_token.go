@@ -245,25 +245,32 @@ var herokuAPIToken = newBuiltin("heroku-api-token", &herokuAPITokenTail, func(sr
 		// of the shorter shape can stand at the front of one of this shape, and
 		// taking the shorter one first would report the span inside rather than
 		// the span.
-		if end := body + herokuAPITokenBodyChars; end > len(src) {
-			// The input ends inside this candidate, so the count that is the
-			// whole of what tells it from anything else written behind the
-			// prefix cannot be taken here. The shorter reading is tried all the
-			// same: it may be whole where this one is not, and the span it
-			// reports is one this candidate would widen — which is why the text
-			// is held from here either way.
+		end, ok, cut := herokuAPITokenBodyEnd(src, body)
+		if cut {
+			// The input ends inside this candidate with nothing written yet
+			// that rules this shape out, so the count that is the whole of
+			// what tells it from anything else written behind the prefix
+			// cannot be taken here. The shorter reading is tried all the same:
+			// it may be whole where this one is not, and the span it reports
+			// is one this candidate would widen — which is why the text is
+			// held from here either way.
 			retain = min(retain, start)
-		} else if isHerokuAPITokenBody(src[body:end]) {
+		} else if ok {
 			spans = append(spans, Span{Start: start, End: end})
 			continue
 		}
 
-		end := body + herokuAPITokenUUIDBodyChars
-		if end > len(src) {
+		end, ok, cut = herokuAPITokenUUIDBodyEnd(src, body)
+		if cut {
+			// The input ends inside a UUID with nothing written yet that rules
+			// it out. Every character a UUID is written in is base64url, so the
+			// longer reading above has already held this candidate wherever
+			// this one does; the hold is written here as well so that it does
+			// not rest on an order between the two shapes' alphabets.
 			retain = min(retain, start)
 			continue
 		}
-		if isHerokuAPITokenUUIDBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -323,52 +330,63 @@ const (
 // the scan cuts by from disagreeing.
 var herokuAPITokenUUIDGroups = [...]int{8, 4, 4, 4, 12}
 
-// isHerokuAPITokenBody reports whether s is everything behind the prefix of a
-// token in the shape Heroku writes one in now: exactly herokuAPITokenBodyChars
-// characters of base64url.
+// herokuAPITokenBodyEnd returns where everything behind the prefix of a token
+// standing at i in src ends in the shape Heroku writes one in now, whether one
+// stands there at all, and whether the end of the input is what answered that.
+// That shape is exactly herokuAPITokenBodyChars characters of base64url.
 //
-// It is handed the count as well as the characters so that the two are checked
-// in one place rather than the count left to the caller to have cut correctly.
-func isHerokuAPITokenBody(s string) bool {
-	if len(s) != herokuAPITokenBodyChars {
-		return false
-	}
-	for i := range len(s) {
-		if !isBase64URLByte(s[i]) {
-			return false
+// The count is kept here as well as the characters so that the two are checked
+// in one place rather than the count left to the caller to have cut correctly,
+// and so that a body the end of the input cut short is read over the same
+// alphabet as a whole one: the end of the input answers only where no
+// character written already has.
+func herokuAPITokenBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + herokuAPITokenBodyChars
+	for stop := min(end, len(src)); i < stop; i++ {
+		if !isBase64URLByte(src[i]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
-// isHerokuAPITokenUUIDBody reports whether s is everything behind the prefix of
-// a token in the shape Heroku wrote one in until 23 April 2025: a UUID, which
-// is herokuAPITokenUUIDGroups written in hexadecimal with a separator between
-// each pair of groups.
+// herokuAPITokenUUIDBodyEnd returns where everything behind the prefix of a
+// token standing at i in src ends in the shape Heroku wrote one in until 23
+// April 2025, whether one stands there at all, and whether the end of the input
+// is what answered that. That shape is a UUID, which is herokuAPITokenUUIDGroups
+// written in hexadecimal with a separator between each pair of groups.
 //
 // The groups are walked rather than the positions of the separators listed,
 // because a list of positions is a second statement of the layout that can come
-// to disagree with the count the scan cuts by.
-func isHerokuAPITokenUUIDBody(s string) bool {
-	if len(s) != herokuAPITokenUUIDBodyChars {
-		return false
-	}
-	i := 0
+// to disagree with the count the scan cuts by. The walk goes on past what is
+// written of a UUID the end of the input cut short and tests only what is, so
+// that a separator missing from where one must stand or a character no group
+// is written in rules a cut candidate out by the same tests that rule out a
+// whole one.
+func herokuAPITokenUUIDBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + herokuAPITokenUUIDBodyChars
+	stop := min(end, len(src))
 	for g, width := range herokuAPITokenUUIDGroups {
 		if g > 0 {
-			if s[i] != herokuAPITokenUUIDSeparator {
-				return false
+			if i < stop && src[i] != herokuAPITokenUUIDSeparator {
+				return 0, false, false
 			}
 			i++
 		}
 		for range width {
-			if !isHerokuAPITokenUUIDByte(s[i]) {
-				return false
+			if i < stop && !isHerokuAPITokenUUIDByte(src[i]) {
+				return 0, false, false
 			}
 			i++
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // isHerokuAPITokenUUIDByte reports whether c is a hexadecimal digit, which is

@@ -93,16 +93,18 @@ func CloudflareOriginCAKey() Pattern { return cloudflareOriginCAKey }
 // apart by.
 //
 // That prefix is ordinary text besides: v1.0- is how a pre-release version is
-// written. What turns those away is the body. On a line of their own they carry
-// nowhere near the hundred and seventy-one characters a key has behind its
-// prefix, so the count gives up on them before a body is read; written into a
-// longer line, each stops at its first character no run holds — v1.0-beta at the
-// t, v1.0-rc1 at the r, and the output of git describe at the hyphen dividing
-// its fields, which stands where the first run still wants twenty-two
-// hexadecimal characters more. Test_CloudflareOriginCAKey_aVersionString drives
-// the three as they are written, and
+// written. What turns those away is the body, read as far as it is written
+// whether the line ends behind it or runs on. They carry nowhere near the
+// hundred and seventy-one characters a key has behind its prefix, and each
+// stops at its first character no run holds — v1.0-beta at the t, v1.0-rc1 at
+// the r, and the output of git describe at the hyphen dividing its fields,
+// which stands where the first run still wants twenty-two hexadecimal
+// characters more — so one ending a line holds nothing back.
+// Test_CloudflareOriginCAKey_aVersionString drives the three as they are
+// written, Test_CloudflareOriginCAKey_holdsAKeyTheInputCutShort what each of
+// them settles, and
 // Test_CloudflareOriginCAKey_rejectedByTheBodyRatherThanByTheEndOfTheInput one
-// of them in a line the walk runs over.
+// of them in a line running on past a key's width.
 //
 // There is no boundary on either side of a match. A word boundary in front would
 // drop the whole match rather than trim it wherever a key is written against a
@@ -212,16 +214,15 @@ var cloudflareOriginCAKey = newBuiltin("cloudflare-origin-ca-key", &cloudflareOr
 			continue
 		}
 
-		body := start + len(cloudflareOriginCAKeyPrefix)
-		end := body + cloudflareOriginCAKeyBodyChars
-		if end > len(src) {
-			// The input ends inside the body, so the counts that are the whole
-			// of what tells this candidate from a version string cannot be
-			// taken here.
+		end, ok, cut := cloudflareOriginCAKeyBodyEnd(src, start+len(cloudflareOriginCAKeyPrefix))
+		if cut {
+			// The input ends inside the body with nothing written yet that
+			// rules it out, so the counts that are the whole of what tells
+			// this candidate from a version string cannot be taken here.
 			retain = min(retain, start)
 			continue
 		}
-		if isCloudflareOriginCAKeyBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -276,34 +277,41 @@ const (
 	cloudflareOriginCAKeyChars = len(cloudflareOriginCAKeyPrefix) + cloudflareOriginCAKeyBodyChars
 )
 
-// isCloudflareOriginCAKeyBody reports whether s is everything behind the prefix
-// of a key: exactly cloudflareOriginCAKeyFirstRunChars characters of the body's
-// alphabet, the separator, and exactly cloudflareOriginCAKeySecondRunChars more.
+// cloudflareOriginCAKeyBodyEnd returns where everything behind the prefix of a
+// key standing at i in src ends, whether it stands there at all, and whether
+// the end of the input is what answered that. That is exactly
+// cloudflareOriginCAKeyFirstRunChars characters of the body's alphabet, the
+// separator, and exactly cloudflareOriginCAKeySecondRunChars more.
 //
-// It is handed the counts as well as the characters so that they are checked in
-// one place rather than left to the caller to have cut correctly. The first run
-// is walked before the separator because that is where a candidate that is no
-// key usually stops: the character straight behind the prefix is the one most
-// text written this way fails on, and a version string reaches the separator
-// only by carrying twenty-four hexadecimal characters first.
-func isCloudflareOriginCAKeyBody(s string) bool {
-	if len(s) != cloudflareOriginCAKeyBodyChars {
-		return false
-	}
-	for i := range cloudflareOriginCAKeyFirstRunChars {
-		if !isCloudflareOriginCAKeyByte(s[i]) {
-			return false
+// The counts are kept here as well as the characters so that they are checked
+// in one place rather than left to the caller to have cut correctly, and so
+// that a body the end of the input cut short is read by the same tests as a
+// whole one, as far as it is written: the end of the input answers only where
+// nothing written already has. The first run is walked before the separator
+// because that is where a candidate that is no key usually stops: the character
+// straight behind the prefix is the one most text written this way fails on,
+// and a version string reaches the separator only by carrying twenty-four
+// hexadecimal characters first.
+func cloudflareOriginCAKeyBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + cloudflareOriginCAKeyBodyChars
+	s := src[i:min(end, len(src))]
+	for j := range min(len(s), cloudflareOriginCAKeyFirstRunChars) {
+		if !isCloudflareOriginCAKeyByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	if s[cloudflareOriginCAKeyFirstRunChars] != cloudflareOriginCAKeySeparator {
-		return false
+	if len(s) > cloudflareOriginCAKeyFirstRunChars && s[cloudflareOriginCAKeyFirstRunChars] != cloudflareOriginCAKeySeparator {
+		return 0, false, false
 	}
-	for i := cloudflareOriginCAKeyFirstRunChars + 1; i < len(s); i++ {
-		if !isCloudflareOriginCAKeyByte(s[i]) {
-			return false
+	for j := cloudflareOriginCAKeyFirstRunChars + 1; j < len(s); j++ {
+		if !isCloudflareOriginCAKeyByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // isCloudflareOriginCAKeyByte reports whether c is a lowercase hexadecimal

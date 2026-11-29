@@ -674,8 +674,9 @@ func Test_GitLabToken_tokenBeginningInsideTheOneBeforeIt(t *testing.T) {
 
 // Test_GitLabToken_holdsATokenTheInputCutShort states, with a literal number,
 // what the second return of Find settles: a piece of a prefix standing at the
-// end of the input, and a classic candidate the end of the input cut short
-// before its count is met.
+// end of the input, and a candidate the end of the input cut short while what
+// is written of it could still be a token in either shape, classic or
+// routable, with or without a version.
 func Test_GitLabToken_holdsATokenTheInputCutShort(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -700,6 +701,65 @@ func Test_GitLabToken_holdsATokenTheInputCutShort(t *testing.T) {
 			name:   "a body the input cuts short of the count",
 			src:    "glpat-0123456789abcde",
 			retain: 0,
+		},
+		{
+			// The tail closing a routable token, cut short before the
+			// position the version's separator stands at. What is written
+			// could open the length of the form without a version or the
+			// version of the form with one, so the candidate is held in both,
+			// and the classic token read inside its payload with it.
+			name:   "a routable tail the input cuts short before it chooses a form",
+			src:    "glpat-0123456789abcdefghijklmnopq.01",
+			want:   []Span{{0, 26}},
+			retain: 0,
+		},
+		{
+			// A separator where the version form has one, so only that form
+			// could still read what is written, and it can.
+			name:   "a routable tail cut short in the form carrying a version",
+			src:    "glpat-0123456789abcdefghijklmnopq.01.0123",
+			want:   []Span{{0, 26}},
+			retain: 0,
+		},
+		{
+			// A character of base36 where the version form needs its
+			// separator, so only the form without a version could still read
+			// what is written, and it can.
+			name:   "a routable tail cut short in the form without a version",
+			src:    "glpat-0123456789abcdefghijklmnopq.0123",
+			want:   []Span{{0, 26}},
+			retain: 0,
+		},
+		{
+			// What is written of each of these already rules out every form
+			// a routable tail is written in — a character no tail carries in
+			// the opening both forms share, in the one form the position of
+			// the version's separator left open, or behind the version — and
+			// the payload run ended at the dot, so the classic token read
+			// inside it is all a candidate here can be and nothing is held
+			// back.
+			name:   "a routable tail the input cuts short, with nothing written behind the dot but a line break",
+			src:    "glpat-0123456789abcdefghijklmnopq.\n",
+			want:   []Span{{0, 26}},
+			retain: len("glpat-0123456789abcdefghijklmnopq.\n"),
+		},
+		{
+			name:   "a routable tail the input cuts short, with a capital where both forms need base36",
+			src:    "glpat-0123456789abcdefghijklmnopq.0A",
+			want:   []Span{{0, 26}},
+			retain: len("glpat-0123456789abcdefghijklmnopq.0A"),
+		},
+		{
+			name:   "a routable tail the input cuts short, with neither a separator nor base36 where the version's separator stands",
+			src:    "glpat-0123456789abcdefghijklmnopq.01-",
+			want:   []Span{{0, 26}},
+			retain: len("glpat-0123456789abcdefghijklmnopq.01-"),
+		},
+		{
+			name:   "a routable tail the input cuts short behind a version, with a capital in it",
+			src:    "glpat-0123456789abcdefghijklmnopq.01.012A",
+			want:   []Span{{0, 26}},
+			retain: len("glpat-0123456789abcdefghijklmnopq.01.012A"),
 		},
 		{
 			// A whole classic token with more text after it, ending in a

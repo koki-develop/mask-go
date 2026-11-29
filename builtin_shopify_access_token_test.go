@@ -361,7 +361,7 @@ func Test_ShopifyAccessToken_leavesWhatFollowsAlone(t *testing.T) {
 // Test_ShopifyAccessToken_retain holds the second return of Find to a literal
 // offset, on the two shapes builtin_scan.go names: a piece of a prefix
 // standing at the end of the input, and a candidate the end of the input cut
-// short of the count.
+// short of the count while what is written of it could still be a token.
 func Test_ShopifyAccessToken_retain(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -384,6 +384,24 @@ func Test_ShopifyAccessToken_retain(t *testing.T) {
 			name:       "a candidate the end of the input cut short of the count",
 			src:        "shpat_0123456789abcdef01234",
 			wantRetain: 0,
+		},
+		{
+			name:       "a candidate under another kind, in uppercase, the end of the input cut short",
+			src:        "key shppa_ABCDEF",
+			wantRetain: 4,
+		},
+		{
+			// What is written of the body already carries a character no
+			// body is written with, so no text carrying on from here makes
+			// this a token and nothing is held back.
+			name:       "a body the end of the input cut short, with a letter past f in it",
+			src:        "shpat_0123g",
+			wantRetain: len("shpat_0123g"),
+		},
+		{
+			name:       "the prefix with a word behind it, the end of the input cutting the line short",
+			src:        "see shpat_ here",
+			wantRetain: len("see shpat_ here"),
 		},
 	}
 

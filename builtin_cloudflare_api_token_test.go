@@ -601,8 +601,9 @@ func Test_CloudflareAPIToken_scanIsLinear(t *testing.T) {
 // Test_CloudflareAPIToken_settlesWhatTheInputCutShort holds Find's second
 // return to the offset in front of which nothing further back can still
 // become a token, which is either a piece of a prefix standing at the end of
-// the input or a candidate the end of the input cut short. What every
-// built-in owes about this offset over generated text and over the samples is
+// the input or a candidate the end of the input cut short while what is
+// written of it could still be a token. What every built-in owes about this
+// offset over generated text and over the samples is
 // driven in builtins_test.go and fuzz_test.go; what is written out here is
 // which inputs of this pattern's own shape hold anything back, since nothing
 // else names them.
@@ -623,6 +624,41 @@ func Test_CloudflareAPIToken_settlesWhatTheInputCutShort(t *testing.T) {
 			name: "a body the end of the input cut short",
 			src:  "cfut_0123456789abcdef0123456789",
 			want: 0,
+		},
+		{
+			name: "a checksum the end of the input cut short",
+			src:  "cfut_0123456789abcdef0123456789abcdef012345670123ab",
+			want: 0,
+		},
+		{
+			name: "a body of the account kind the end of the input cut short",
+			src:  "cfat_0123456789",
+			want: 0,
+		},
+		{
+			// What is written of each of these bodies already carries a
+			// character that cannot stand where it is written — one outside
+			// the letters and digits in the secret, one outside hexadecimal in
+			// the checksum — so no text carrying on from here makes any of them
+			// a token and nothing is held back.
+			name: "a secret the end of the input cut short, with a character no secret may carry in it",
+			src:  "cfut_0123-",
+			want: len("cfut_0123-"),
+		},
+		{
+			name: "a checksum the end of the input cut short, with a character outside hexadecimal in it",
+			src:  "cfut_0123456789abcdef0123456789abcdef012345670123g",
+			want: len("cfut_0123456789abcdef0123456789abcdef012345670123g"),
+		},
+		{
+			name: "a body of the account kind the end of the input cut short, with an underscore in it",
+			src:  "cfat_0123_",
+			want: len("cfat_0123_"),
+		},
+		{
+			name: "a whole prefix with prose behind it",
+			src:  "a token is written cfut_ then the rest",
+			want: len("a token is written cfut_ then the rest"),
 		},
 		{
 			// A whole token reaching the end of the input. Nothing is read
@@ -753,33 +789,43 @@ func Test_isCloudflareCredentialChecksumByte(t *testing.T) {
 	}
 }
 
-func Test_isCloudflareCredentialBody(t *testing.T) {
+func Test_cloudflareCredentialBodyEnd(t *testing.T) {
 	// The two counts and the two character classes together, stated over every
 	// byte rather than by example. Where the boundary between them falls is
 	// what the substitution finds: the same byte is a body character at one
-	// position and not at the next.
+	// position and not at the next. Each substitution is read in a whole body
+	// and, where it is not the last character, as the last character of a body
+	// the end of the input cut short, which is held only while the byte could
+	// stand there.
 	body := strings.Repeat("a", cloudflareCredentialBodyChars)
 
-	if !isCloudflareCredentialBody(body) {
-		t.Errorf("isCloudflareCredentialBody(%q) = false, want a body of %d characters to be one", body, cloudflareCredentialBodyChars)
+	if end, ok, cut := cloudflareCredentialBodyEnd(body, 0); !ok || cut || end != len(body) {
+		t.Errorf("cloudflareCredentialBodyEnd(%q, 0) = %d, %v, %v, want a body of %d characters to be one", body, end, ok, cut, cloudflareCredentialBodyChars)
 	}
-	for _, s := range []string{body[:len(body)-1], body + "b"} {
-		if isCloudflareCredentialBody(s) {
-			t.Errorf("isCloudflareCredentialBody(%q) = true, want only %d characters to be a body", s, cloudflareCredentialBodyChars)
-		}
+	if end, ok, cut := cloudflareCredentialBodyEnd(body+"b", 0); !ok || cut || end != len(body) {
+		t.Errorf("cloudflareCredentialBodyEnd(%q, 0) = %d, %v, %v, want the body to end at %d", body+"b", end, ok, cut, cloudflareCredentialBodyChars)
+	}
+	if _, ok, cut := cloudflareCredentialBodyEnd(body[:len(body)-1], 0); ok || !cut {
+		t.Errorf("cloudflareCredentialBodyEnd(%q, 0) = %v, %v, want a body one short of the count cut short", body[:len(body)-1], ok, cut)
 	}
 
 	for i := range cloudflareCredentialBodyChars {
 		for c := range 256 {
 			b := byte(c)
-			src := body[:i] + string([]byte{b}) + body[i+1:]
-
 			want := isBase62Byte(b)
 			if i >= cloudflareCredentialSecretChars {
 				want = isCloudflareCredentialChecksumByte(b)
 			}
-			if got := isCloudflareCredentialBody(src); got != want {
-				t.Errorf("isCloudflareCredentialBody(%q) = %v with %q at %d, want %v", src, got, b, i, want)
+
+			src := body[:i] + string([]byte{b}) + body[i+1:]
+			if _, got, _ := cloudflareCredentialBodyEnd(src, 0); got != want {
+				t.Errorf("cloudflareCredentialBodyEnd(%q, 0) found a body = %v with %q at %d, want %v", src, got, b, i, want)
+			}
+			if i+1 < len(body) {
+				src = body[:i] + string([]byte{b})
+				if _, _, got := cloudflareCredentialBodyEnd(src, 0); got != want {
+					t.Errorf("cloudflareCredentialBodyEnd(%q, 0) cut = %v with %q at %d, want %v", src, got, b, i, want)
+				}
 			}
 		}
 	}

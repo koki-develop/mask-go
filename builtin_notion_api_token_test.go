@@ -511,8 +511,9 @@ func Test_NotionAPIToken_holdsATokenTheInputCutShort(t *testing.T) {
 	// What Find's second return settles. builtin_scan.go and the rationale in
 	// builtin_notion_api_token.go give two shapes: a piece of a prefix
 	// standing at the end of the input, and a candidate the end of the input
-	// cut short. Everything else is settled to the end of the input, since
-	// nothing there could still become a token.
+	// cut short while what is written of it could still be a token.
+	// Everything else is settled to the end of the input, since nothing there
+	// could still become a token.
 	tests := []struct {
 		name   string
 		src    string
@@ -540,6 +541,30 @@ func Test_NotionAPIToken_holdsATokenTheInputCutShort(t *testing.T) {
 			name:   "a shorter candidate the input cut short of the count",
 			src:    "xxx ntn_0123456789",
 			retain: 4,
+		},
+		{
+			// And the same under the prefix Notion issued until September 2024.
+			name:   "a candidate under the older prefix the input cut short of the count",
+			src:    "xxx secret_0123456789",
+			retain: 4,
+		},
+		{
+			// What is written of these already carries a character no body is
+			// written in, so no text carrying on from here makes any of them a
+			// token and the whole input is settled.
+			name:   "a candidate the input cut short, with a character no body may carry in it",
+			src:    "xxx ntn_0123-",
+			retain: len("xxx ntn_0123-"),
+		},
+		{
+			name:   "a candidate under the older prefix the input cut short, with a space in it",
+			src:    "xxx secret_0123 abc",
+			retain: len("xxx secret_0123 abc"),
+		},
+		{
+			name:   "the prefix alone at the end of a line",
+			src:    "NOTION_TOKEN=ntn_\n",
+			retain: len("NOTION_TOKEN=ntn_\n"),
 		},
 	}
 
@@ -691,22 +716,35 @@ func Test_notionAPITokenChars(t *testing.T) {
 	}
 }
 
-func Test_isNotionAPITokenBody(t *testing.T) {
-	// The alphabet, stated over every byte rather than by example. The length
-	// is not checked here and is not meant to be: the caller cuts the body to
-	// what the count leaves, so a shorter string is answered for on its
-	// characters alone.
-	body := strings.Repeat("a", notionAPITokenChars-len("ntn_"))
-	if !isNotionAPITokenBody(body) {
-		t.Errorf("isNotionAPITokenBody(%q) = false, want a run of the alphabet to be one", body)
+func Test_notionAPITokenBodyEnd(t *testing.T) {
+	// The alphabet, stated over every byte rather than by example, in a body
+	// the end of the input cut short as well as in a whole one: what is written
+	// of a cut body is read by the same test, so a byte the alphabet forbids
+	// rules it out wherever it stands. The count is the token's rather than the
+	// body's, so the walk is handed where the token starts and how long its
+	// prefix is.
+	const prefix = "ntn_"
+	body := strings.Repeat("a", notionAPITokenChars-len(prefix))
+	if end, ok, cut := notionAPITokenBodyEnd(prefix+body, 0, len(prefix)); end != notionAPITokenChars || !ok || cut {
+		t.Errorf("notionAPITokenBodyEnd(%q, 0, %d) = %d, %v, %v, want %d, true, false", prefix+body, len(prefix), end, ok, cut, notionAPITokenChars)
 	}
 
 	for i := range len(body) {
 		for c := range 256 {
 			b := byte(c)
-			src := body[:i] + string([]byte{b}) + body[i+1:]
-			if got, want := isNotionAPITokenBody(src), isBase62Byte(b); got != want {
-				t.Errorf("isNotionAPITokenBody(%q) = %v with %q at %d, want %v", src, got, b, i, want)
+			want := isBase62Byte(b)
+
+			whole := prefix + body[:i] + string([]byte{b}) + body[i+1:]
+			if _, ok, cut := notionAPITokenBodyEnd(whole, 0, len(prefix)); ok != want || cut {
+				t.Errorf("notionAPITokenBodyEnd(%q, 0, %d) reported ok=%v cut=%v with %q at %d, want ok=%v cut=false", whole, len(prefix), ok, cut, b, i, want)
+			}
+
+			if i+1 == len(body) {
+				continue
+			}
+			short := prefix + body[:i] + string([]byte{b})
+			if _, ok, cut := notionAPITokenBodyEnd(short, 0, len(prefix)); ok || cut != want {
+				t.Errorf("notionAPITokenBodyEnd(%q, 0, %d) reported ok=%v cut=%v with %q at %d, want ok=false cut=%v", short, len(prefix), ok, cut, b, i, want)
 			}
 		}
 	}

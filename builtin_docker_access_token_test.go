@@ -485,7 +485,7 @@ func Test_DockerAccessToken_organizationRunEndsOutsideTheAlphabet(t *testing.T) 
 	// and where it does not the span is the token alone.
 	//
 	// The counted reading needs none of this, because
-	// Test_isDockerAccessTokenPersonalBody states the same thing over every
+	// Test_dockerAccessTokenPersonalBodyEnd states the same thing over every
 	// byte for the helper that ends a counted body.
 	const body = "0123456789abcdef0123456789a"
 	const tail = "0123456789a"
@@ -718,8 +718,9 @@ func Test_DockerAccessToken_theShapeItReplaced(t *testing.T) {
 
 // Test_DockerAccessToken_holdsATokenTheInputCutShort states, with a literal
 // number, what the second return of Find settles: a piece of a prefix standing
-// at the end of the input, a candidate the end of the input cut short, and a
-// whole match with nothing left unsettled behind it.
+// at the end of the input, a candidate the end of the input cut short while
+// what is written of it could still be a token, and a whole match with nothing
+// left unsettled behind it.
 func Test_DockerAccessToken_holdsATokenTheInputCutShort(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -764,6 +765,22 @@ func Test_DockerAccessToken_holdsATokenTheInputCutShort(t *testing.T) {
 			name:   "an organization body the input cuts short of the floor",
 			src:    "dckr_oat_0123456789abcdef01234",
 			retain: 0,
+		},
+		{
+			// What is written of the body already carries a character no body
+			// is written with, so no text carrying on from here makes this a
+			// token and nothing is held back.
+			name:   "a personal body the input cuts short, with a character no body may carry in it",
+			src:    "dckr_pat_ tokens",
+			retain: len("dckr_pat_ tokens"),
+		},
+		{
+			// The organization reading answers the same text the same way: its
+			// run closed at the space, short of the floor, before the end of
+			// the input was reached.
+			name:   "an organization body short of the floor, closed by a character no body may carry",
+			src:    "dckr_oat_0123 tokens",
+			retain: len("dckr_oat_0123 tokens"),
 		},
 		{
 			// An organization body already past the floor and still running at
@@ -977,26 +994,35 @@ func Test_dockerAccessTokenPersonalChars(t *testing.T) {
 	}
 }
 
-func Test_isDockerAccessTokenPersonalBody(t *testing.T) {
+func Test_dockerAccessTokenPersonalBodyEnd(t *testing.T) {
 	// The count and the alphabet together, stated over every byte rather than
 	// by example: a body is exactly dockerAccessTokenPersonalBodyChars
-	// characters and each of them base64url.
+	// characters and each of them base64url, and nothing behind the count is
+	// read.
 	body := strings.Repeat("a", dockerAccessTokenPersonalBodyChars)
 
-	if !isDockerAccessTokenPersonalBody(body) {
-		t.Errorf("isDockerAccessTokenPersonalBody(%q) = false, want a body of %d characters to be one", body, dockerAccessTokenPersonalBodyChars)
+	if end, ok, cut := dockerAccessTokenPersonalBodyEnd(body, 0); end != len(body) || !ok || cut {
+		t.Errorf("dockerAccessTokenPersonalBodyEnd(%q, 0) = %d, %v, %v, want a body of %d characters to be one", body, end, ok, cut, dockerAccessTokenPersonalBodyChars)
 	}
-	for _, s := range []string{body[:len(body)-1], body + "a"} {
-		if isDockerAccessTokenPersonalBody(s) {
-			t.Errorf("isDockerAccessTokenPersonalBody(%q) = true, want only %d characters to be a body", s, dockerAccessTokenPersonalBodyChars)
-		}
+	if end, ok, cut := dockerAccessTokenPersonalBodyEnd(body+"a", 0); end != len(body) || !ok || cut {
+		t.Errorf("dockerAccessTokenPersonalBodyEnd(%q, 0) = %d, %v, %v, want the body to end at the count", body+"a", end, ok, cut)
+	}
+	if _, ok, cut := dockerAccessTokenPersonalBodyEnd(body[:len(body)-1], 0); ok || !cut {
+		t.Errorf("dockerAccessTokenPersonalBodyEnd(%q, 0) = %v, %v, want a body one short of the count to be cut short", body[:len(body)-1], ok, cut)
 	}
 
+	// The same alphabet decides a body the end of the input cut short: a byte
+	// a body may hold leaves it cut short, and one it may not turns it away
+	// however much would have followed.
 	for c := range 256 {
 		b := byte(c)
 		src := body[:len(body)-1] + string([]byte{b})
-		if got, want := isDockerAccessTokenPersonalBody(src), isBase64URLByte(b); got != want {
-			t.Errorf("isDockerAccessTokenPersonalBody(%q) = %v with %q in it, want %v", src, got, b, want)
+		if _, ok, cut := dockerAccessTokenPersonalBodyEnd(src, 0); ok != isBase64URLByte(b) || cut {
+			t.Errorf("dockerAccessTokenPersonalBodyEnd(%q, 0) = %v, %v with %q in it, want %v, false", src, ok, cut, b, isBase64URLByte(b))
+		}
+		cutSrc := string([]byte{b})
+		if _, ok, cut := dockerAccessTokenPersonalBodyEnd(cutSrc, 0); ok || cut != isBase64URLByte(b) {
+			t.Errorf("dockerAccessTokenPersonalBodyEnd(%q, 0) = %v, %v, want false, %v", cutSrc, ok, cut, isBase64URLByte(b))
 		}
 	}
 }

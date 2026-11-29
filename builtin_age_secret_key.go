@@ -95,18 +95,16 @@ var ageSecretKey = newBuiltin("age-secret-key", &ageSecretKeyTail, func(src stri
 			continue
 		}
 
-		body := start + prefix
-		end := body + ageSecretKeyBodyChars
-		if end > len(src) {
-			// The input ends inside this candidate, so what it is cannot be
+		end, ok, cut := ageSecretKeyBodyEnd(src, start+prefix)
+		if cut {
+			// The input ends inside this candidate with every character
+			// written so far one a body is written in, so what it is cannot be
 			// decided here: a key is fifty-eight characters of the alphabet,
 			// and the ones still to come are what say whether these are they.
-			// What is written of the body is not read before giving up on it,
-			// for the reason builtin_scan.go gives.
 			retain = min(retain, start)
 			continue
 		}
-		if isAgeSecretKeyBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -185,22 +183,27 @@ func ageSecretKeyPrefixLen(s string) int {
 	return 0
 }
 
-// isAgeSecretKeyBody reports whether s is the body of a secret key: exactly
-// ageSecretKeyBodyChars characters, all of them in the Bech32 alphabet.
+// ageSecretKeyBodyEnd returns where the body of a secret key standing at i in
+// src ends, whether one stands there at all, and whether the end of the input
+// is what answered that. A body is exactly ageSecretKeyBodyChars characters,
+// all of them in the Bech32 alphabet.
 //
-// It is handed the body cut to the count rather than the rest of the input so
-// that the count is checked here and not left to the caller to have cut
-// correctly.
-func isAgeSecretKeyBody(s string) bool {
-	if len(s) != ageSecretKeyBodyChars {
-		return false
-	}
-	for i := range len(s) {
-		if !isAgeSecretKeyByte(s[i]) {
-			return false
+// The count is kept here as well as the characters so that it is checked here
+// and not left to the caller to have cut correctly, and so that a body the end
+// of the input cut short is read over the same alphabet as a whole one: the end
+// of the input answers only where no character written already has.
+func ageSecretKeyBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + ageSecretKeyBodyChars
+	s := src[i:min(end, len(src))]
+	for j := range len(s) {
+		if !isAgeSecretKeyByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // isAgeSecretKeyByte reports whether c belongs to the Bech32 alphabet of

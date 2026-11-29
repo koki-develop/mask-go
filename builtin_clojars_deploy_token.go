@@ -100,9 +100,12 @@ func ClojarsDeployToken() Pattern { return clojarsDeployToken }
 // and is what rules out a quadratic input.
 //
 // Where a token ends is settled by the token, so the only candidate this scan
-// holds on to is one the end of the input cut short, which it reports at the
-// candidate's start. It reads nothing in front of a value either: the prefix is
-// eight characters and decides on its own whether a token stands somewhere.
+// holds on to is one the end of the input cut short with every character
+// written of its body a lowercase hexadecimal digit, which it reports at the
+// candidate's start; one carrying any other character is no token whatever
+// follows, and is walked past. It reads nothing in front of a value either: the
+// prefix is eight characters and decides on its own whether a token stands
+// somewhere.
 //
 // What this pattern over-matches on is sixty lowercase hexadecimal characters
 // written behind the prefix, which is the vendor's format exactly, and the
@@ -177,15 +180,15 @@ var clojarsDeployToken = newBuiltin("clojars-deploy-token", &clojarsDeployTokenT
 			continue
 		}
 
-		body := start + len(clojarsDeployTokenPrefix)
-		end := start + clojarsDeployTokenChars
-		if end > len(src) {
-			// The input ends inside the body, and the count is the whole of
-			// what tells a token from any other run written behind the prefix.
+		end, ok, cut := clojarsDeployTokenBodyEnd(src, start+len(clojarsDeployTokenPrefix))
+		if cut {
+			// The input ends inside the body with every character written so
+			// far one a body is written in, and the count is the whole of what
+			// tells a token from any other run written behind the prefix.
 			retain = min(retain, start)
 			continue
 		}
-		if !isClojarsDeployTokenBody(src[body:end]) {
+		if !ok {
 			continue
 		}
 
@@ -222,20 +225,28 @@ const (
 	clojarsDeployTokenChars = len(clojarsDeployTokenPrefix) + clojarsDeployTokenBodyChars
 )
 
-// isClojarsDeployTokenBody reports whether the whole of s is written in the
-// alphabet a body is written in.
+// clojarsDeployTokenBodyEnd returns where the body standing at i in src ends,
+// whether one stands there at all, and whether the end of the input is what
+// answered that. A body is exactly clojarsDeployTokenBodyChars characters of
+// the alphabet a body is written in.
 //
-// The count is the caller's rather than this walk's: the scan cuts s between
-// the end of the prefix and the whole width of a token, two constants that
-// differ by exactly the count, so what reaches here is that many characters and
-// the alphabet is all there is left to answer for.
-func isClojarsDeployTokenBody(s string) bool {
-	for i := range len(s) {
-		if !isClojarsDeployTokenBodyByte(s[i]) {
-			return false
+// The count is kept here as well as the characters so that the two are checked
+// in one place rather than the count being left to the caller to have cut
+// correctly, and so that a body the end of the input cut short is read over the
+// same alphabet as a whole one: the end of the input answers only where no
+// character written already has.
+func clojarsDeployTokenBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + clojarsDeployTokenBodyChars
+	s := src[i:min(end, len(src))]
+	for j := range len(s) {
+		if !isClojarsDeployTokenBodyByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // isClojarsDeployTokenBodyByte reports whether c is a lowercase hexadecimal

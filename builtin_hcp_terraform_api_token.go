@@ -175,19 +175,21 @@ var hcpTerraformAPIToken = newBuiltinFilteredOn("hcp-terraform-api-token", []str
 			// find.
 			continue
 		}
-		if !isHCPTerraformAPITokenRun(src[start:separator], hcpTerraformAPITokenIDChars) {
+		// The identifier stands whole in front of a separator the scan has
+		// already read, so the end of the input cannot be what answers it.
+		if _, ok, _ := hcpTerraformAPITokenRunEnd(src, start, hcpTerraformAPITokenIDChars); !ok {
 			continue
 		}
 
-		secret := separator + len(hcpTerraformAPITokenSeparator)
-		end := start + hcpTerraformAPITokenChars
-		if end > len(src) {
-			// The input ends inside the secret, and the count is the whole of
-			// what tells a token from any other run written behind a separator.
+		end, ok, cut := hcpTerraformAPITokenRunEnd(src, separator+len(hcpTerraformAPITokenSeparator), hcpTerraformAPITokenSecretChars)
+		if cut {
+			// The input ends inside the secret with every character written so
+			// far a letter or a digit, and the count is the whole of what tells
+			// a token from any other run written behind a separator.
 			retain = min(retain, start)
 			continue
 		}
-		if isHCPTerraformAPITokenRun(src[secret:end], hcpTerraformAPITokenSecretChars) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -225,23 +227,28 @@ const (
 		len(hcpTerraformAPITokenSeparator) + hcpTerraformAPITokenSecretChars
 )
 
-// isHCPTerraformAPITokenRun reports whether s is a portion of a token: exactly
-// chars letters and digits.
+// hcpTerraformAPITokenRunEnd returns where a portion of a token standing at i
+// in src ends, whether one stands there at all, and whether the end of the
+// input is what answered that. A portion is exactly chars letters and digits.
 //
 // It is handed the count as well as the characters so that the two are checked
 // in one place rather than the count being left to the caller to have cut
-// correctly, and it is one function for both portions because they differ in
-// nothing but the count.
-func isHCPTerraformAPITokenRun(s string, chars int) bool {
-	if len(s) != chars {
-		return false
-	}
-	for i := range len(s) {
-		if !isBase62Byte(s[i]) {
-			return false
+// correctly, and so that a portion the end of the input cut short is read over
+// the same alphabet as a whole one: the end of the input answers only where no
+// character written already has. It is one function for both portions because
+// they differ in nothing but the count.
+func hcpTerraformAPITokenRunEnd(src string, i, chars int) (int, bool, bool) {
+	end := i + chars
+	s := src[i:min(end, len(src))]
+	for j := range len(s) {
+		if !isBase62Byte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // hcpTerraformAPITokenTailStart returns where the input stops being settled on
@@ -261,10 +268,15 @@ func isHCPTerraformAPITokenRun(s string, chars int) bool {
 // separator, the identifier in front of it would go out ahead of the token and
 // the token behind it would be redacted nowhere.
 //
-// What stands in front of a separator piece is not read. A scan working out
-// that the fourteen bytes there could never have been an identifier would
-// release them at the end of a write and would cost the second grammar
-// builtin_scan.go declines, and what it would win back is fourteen bytes.
+// What stands in front of a separator piece is read, with the walk that reads
+// an identifier in front of a whole separator. Fourteen bytes there carrying
+// something no identifier is written with — a space, a full stop, a hyphen —
+// are text no separator arriving behind them could make a token of, so they are
+// settled rather than held for the rest of a separator that would open
+// nothing. Where the input begins inside what an identifier would have to be,
+// the piece is settled as the scan settles a whole separator standing there: a
+// stream has written out what stood in front of this window already, so no
+// token could be found behind it.
 //
 // What this costs a stream is those fourteen bytes at the end of every write
 // whose text closes on a letter or a digit, which is most of them.
@@ -275,8 +287,14 @@ func hcpTerraformAPITokenTailStart(src string) int {
 		isBase62Byte(src[start-1]) {
 		start--
 	}
-	if separator := hcpTerraformAPITokenTail.start(src); separator < len(src) {
-		start = min(start, max(0, separator-hcpTerraformAPITokenIDChars))
+	if separator := hcpTerraformAPITokenTail.start(src); separator < len(src) &&
+		separator >= hcpTerraformAPITokenIDChars {
+		// The identifier stands in front of the piece, so the whole of it is
+		// written and the end of the input answers nothing here.
+		id := separator - hcpTerraformAPITokenIDChars
+		if _, ok, _ := hcpTerraformAPITokenRunEnd(src, id, hcpTerraformAPITokenIDChars); ok {
+			start = min(start, id)
+		}
 	}
 	return start
 }

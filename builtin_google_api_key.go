@@ -155,15 +155,15 @@ var googleAPIKey = newBuiltin("google-api-key", &googleAPIKeyTail, func(src stri
 			continue
 		}
 
-		body := start + len(googleAPIKeyPrefix)
-		end := start + googleAPIKeyChars
-		if end > len(src) {
-			// The input ends inside the body, and the count is the whole of
-			// what tells a key from any other run written behind the prefix.
+		end, ok, cut := googleAPIKeyBodyEnd(src, start+len(googleAPIKeyPrefix))
+		if cut {
+			// The input ends inside the body with every character written so
+			// far one a body is written in, and the count is the whole of what
+			// tells a key from any other run written behind the prefix.
 			retain = min(retain, start)
 			continue
 		}
-		if isGoogleAPIKeyBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -186,31 +186,35 @@ const (
 	googleAPIKeyAnchor      = 'z'
 	googleAPIKeyAnchorIndex = 2
 
-	// The counts a key is written to. Every key Google shows is thirty-nine
-	// characters and Google states no length of its own, so these are exact
-	// rather than floors — on an observation rather than a specification,
-	// which the rationale above weighs.
+	// The count a key's body is written to. Every key Google shows is
+	// thirty-nine characters, the prefix and this, and Google states no length
+	// of its own, so it is exact rather than a floor — on an observation rather
+	// than a specification, which the rationale above weighs.
 	googleAPIKeyBodyChars = 35
-	googleAPIKeyChars     = len(googleAPIKeyPrefix) + googleAPIKeyBodyChars
 )
 
-// isGoogleAPIKeyBody reports whether s is the body of a key: exactly
-// googleAPIKeyBodyChars characters, all of them in the alphabet a body is
-// written in.
+// googleAPIKeyBodyEnd returns where the body of a key standing at i in src
+// ends, whether one stands there at all, and whether the end of the input is
+// what answered that. A body is exactly googleAPIKeyBodyChars characters, all
+// of them in the alphabet a body is written in.
 //
-// It is handed the count as well as the characters so that the two are checked
+// The count is kept here as well as the characters so that the two are checked
 // in one place rather than the count being left to the caller to have cut
-// correctly.
-func isGoogleAPIKeyBody(s string) bool {
-	if len(s) != googleAPIKeyBodyChars {
-		return false
-	}
-	for i := range len(s) {
-		if !isBase64URLByte(s[i]) {
-			return false
+// correctly, and so that a body the end of the input cut short is read over the
+// same alphabet as a whole one: the end of the input answers only where no
+// character written already has.
+func googleAPIKeyBodyEnd(src string, i int) (int, bool, bool) {
+	end := i + googleAPIKeyBodyChars
+	s := src[i:min(end, len(src))]
+	for j := range len(s) {
+		if !isBase64URLByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if end > len(src) {
+		return 0, false, true
+	}
+	return end, true, false
 }
 
 // googleAPIKeyTail is what the scan settles the tail of its input by.

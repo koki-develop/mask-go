@@ -63,23 +63,44 @@ import "slices"
 // regard to case, say — owes the same answer and asks the walk that already
 // reads that opening for it, rather than a second grammar free to disagree
 // about what an opening is. A candidate whose body the end cut short is the
-// scan's own to report, at the candidate, and what it reports there is the
-// candidate's start.
+// scan's own to answer, and what it reports there, where it reports anything,
+// is the candidate's start.
 //
-// A scan gives up on such a candidate rather than reading what is written of
-// it. Working out that a truncated candidate could never have become a value
-// releases a few more bytes at the end of a write, and it costs a second
-// grammar — the grammar of the halves — kept beside the first and free to
-// disagree with it. The bytes are not worth that.
+// A scan answers such a candidate by reading what is written of it with the
+// judgement it gives a whole one. Where something already written is no part of
+// any value — a byte the body may not hold, a separator missing from where one
+// must stand — no text carrying on from there makes the candidate a value, and
+// the scan walks past it as it walks past any candidate that failed. Where all
+// that is written could still open a value, the next write may finish it, and
+// the scan holds it. A pattern written in more than one form holds a cut
+// candidate while any of its forms could still read it, since text the end cut
+// short has not yet chosen between them.
 //
-// What it gives up on there is the candidate and no more, which
+// The reading is the walk that decides a whole candidate and not a second one
+// beside it. That walk reports where it stopped and why: at the count, at a
+// byte that turned the candidate away, or at the end of the input with nothing
+// turned away yet, which is the cut candidate. So the halves of a value have
+// no grammar of their own, free to disagree with the grammar of the whole.
+//
+// Holding a candidate a scan had no need to hold is not a few bytes late at the
+// end of a write. A stream holds that text until a later write settles it, and
+// behind a log the later write is the next line, whenever that is logged; past
+// the limit a caller sets, what a stream holds goes out redacted, and so does
+// what follows it. A line carrying the opening of a value and less than a value
+// after it — a word that happens to open the way a prefix does, a short
+// identifier, a path — would hold the line back until something else was
+// logged, and at a small limit turn every line after it into asterisks.
+//
+// What a scan holds there is the candidate and no more, which
 // Test_builtins_holdNoFurtherBackThanTheCutCandidate holds it to: the text in
 // front of a candidate the end cut short was settled before that candidate
 // opened, and a scan pinned in front of it holds a stream open on text that
-// was never part of any candidate. Test_builtins_settleWhatIsNoValue asks the
-// same of an input that goes on past the candidate and cannot ask it here,
-// since every input it builds is followed by prose and so ends inside no
-// candidate at all.
+// was never part of any candidate. Test_builtins_settleWhatIsNoValue holds the
+// other side, following every prefix of every sample and anchor with ordinary
+// lines no value is written in, some shorter than most bodies: whatever the
+// prefix opened is turned away there, so the whole of the input is settled. It
+// cannot ask where a held candidate is bounded, since none of its inputs ends
+// inside one.
 //
 // Every pattern holds its own anchor to standing at its own index in every
 // opening that pattern can match, in a test of its own beside the scan. What

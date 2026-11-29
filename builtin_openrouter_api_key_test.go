@@ -428,18 +428,49 @@ func Test_OpenRouterAPIKey_settlesAWholeKey(t *testing.T) {
 }
 
 func Test_OpenRouterAPIKey_holdsABodyTheInputCutShort(t *testing.T) {
-	// The other side of the same decision. A body one character short of the
-	// count is not a key, but more text could still complete it, so the scan
-	// holds the candidate open from its own start rather than reporting the
-	// whole input settled.
-	src := "sk-or-v1-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde"
-
-	spans, retain := OpenRouterAPIKey().Find(src)
-	if len(spans) != 0 {
-		t.Errorf("Find(%q) = %v, want no span", src, spans)
+	// The other side of the same decision. A body short of the count is not a
+	// key, but where every character written of it is a hexadecimal digit more
+	// text could still complete it, so the scan holds the candidate open from
+	// its own start rather than reporting the whole input settled. Where a
+	// character written already is no digit, no text carrying on from it makes
+	// a key and the whole input is settled.
+	tests := []struct {
+		name   string
+		src    string
+		retain int
+	}{
+		{
+			name:   "a body one character short of the count",
+			src:    "sk-or-v1-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde",
+			retain: 0,
+		},
+		{
+			name:   "the prefix alone",
+			src:    "sk-or-v1-",
+			retain: 0,
+		},
+		{
+			name:   "a body the input cuts short, with a character no body may carry in it",
+			src:    "sk-or-v1-0123g",
+			retain: len("sk-or-v1-0123g"),
+		},
+		{
+			name:   "the prefix with a space behind it",
+			src:    "keys open with sk-or-v1- and a digest",
+			retain: len("keys open with sk-or-v1- and a digest"),
+		},
 	}
-	if retain != 0 {
-		t.Errorf("Find(%q) settled from %d, want 0", src, retain)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spans, retain := OpenRouterAPIKey().Find(tt.src)
+			if len(spans) != 0 {
+				t.Errorf("Find(%q) = %v, want no span", tt.src, spans)
+			}
+			if retain != tt.retain {
+				t.Errorf("Find(%q) settled from %d, want %d", tt.src, retain, tt.retain)
+			}
+		})
 	}
 }
 
@@ -573,28 +604,38 @@ func Test_isOpenRouterAPIKeyBodyByte(t *testing.T) {
 	}
 }
 
-func Test_isOpenRouterAPIKeyBody(t *testing.T) {
+func Test_openRouterAPIKeyBodyEnd(t *testing.T) {
 	// The count and the character class together, stated over every byte rather
-	// than by example.
+	// than by example, over a whole body and over one the end of the input cut
+	// short.
 	body := strings.Repeat("a", openRouterAPIKeyBodyChars)
 
-	if !isOpenRouterAPIKeyBody(body) {
-		t.Errorf("isOpenRouterAPIKeyBody(%q) = false, want a body of %d characters to be one", body, openRouterAPIKeyBodyChars)
+	if end, ok, cut := openRouterAPIKeyBodyEnd(body, 0); end != len(body) || !ok || cut {
+		t.Errorf("openRouterAPIKeyBodyEnd(%q) = %d, %v, %v, want a body of %d characters to be one", body, end, ok, cut, openRouterAPIKeyBodyChars)
 	}
-	for _, s := range []string{body[:len(body)-1], body + "b"} {
-		if isOpenRouterAPIKeyBody(s) {
-			t.Errorf("isOpenRouterAPIKeyBody(%q) = true, want only %d characters to be a body", s, openRouterAPIKeyBodyChars)
-		}
+	if end, ok, cut := openRouterAPIKeyBodyEnd(body+"b", 0); end != len(body) || !ok || cut {
+		t.Errorf("openRouterAPIKeyBodyEnd(%q) = %d, %v, %v, want the body to end at %d with the rest behind it", body+"b", end, ok, cut, len(body))
+	}
+	if _, ok, cut := openRouterAPIKeyBodyEnd(body[:len(body)-1], 0); ok || !cut {
+		t.Errorf("openRouterAPIKeyBodyEnd(%q) = %v, %v, want a body one character short to be cut", body[:len(body)-1], ok, cut)
 	}
 
+	// Every position of the body, byte by byte. A body cut short right behind
+	// the byte is held exactly where a whole one would still be read.
 	for i := range openRouterAPIKeyBodyChars {
 		for c := range 256 {
 			b := byte(c)
 			src := body[:i] + string([]byte{b}) + body[i+1:]
 
 			want := isOpenRouterAPIKeyBodyByte(b)
-			if got := isOpenRouterAPIKeyBody(src); got != want {
-				t.Errorf("isOpenRouterAPIKeyBody(%q) = %v with %q at %d, want %v", src, got, b, i, want)
+			if _, ok, _ := openRouterAPIKeyBodyEnd(src, 0); ok != want {
+				t.Errorf("openRouterAPIKeyBodyEnd(%q) is a body = %v with %q at %d, want %v", src, ok, b, i, want)
+			}
+			if i == openRouterAPIKeyBodyChars-1 {
+				continue
+			}
+			if _, ok, cut := openRouterAPIKeyBodyEnd(src[:i+1], 0); ok || cut != want {
+				t.Errorf("openRouterAPIKeyBodyEnd(%q) = %v, %v with %q at %d, want no body, cut %v", src[:i+1], ok, cut, b, i, want)
 			}
 		}
 	}

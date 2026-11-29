@@ -440,7 +440,7 @@ func Test_SendGridAPIKey_wordClosingOnThePrefix(t *testing.T) {
 // Test_SendGridAPIKey_retain holds the second return of Find to a literal
 // offset, on the two shapes builtin_scan.go names: a piece of the prefix
 // standing at the end of the input, and a candidate the end of the input cut
-// short of the count.
+// short of the count while what is written of it could still be a key.
 func Test_SendGridAPIKey_retain(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -462,6 +462,32 @@ func Test_SendGridAPIKey_retain(t *testing.T) {
 			name:       "a candidate the end of the input cut short of the count",
 			src:        "SG.0123456789abcdefghijkl.0123456789",
 			wantRetain: 0,
+		},
+		{
+			// What is written of these already rules each of them out — a
+			// character no segment carries, a separator missing from where it
+			// must stand — so no text carrying on from here makes any of them a
+			// key and nothing is held back.
+			name:       "an identifier the end of the input cut short, with a character no identifier may carry in it",
+			src:        "SG.0123 ",
+			wantRetain: len("SG.0123 "),
+		},
+		{
+			name:       "an identifier with no separator behind it, cut short",
+			src:        "SG.0123456789abcdefghijklm",
+			wantRetain: len("SG.0123456789abcdefghijklm"),
+		},
+		{
+			name:       "a secret the end of the input cut short, with a character no secret may carry in it",
+			src:        "SG.0123456789abcdefghijkl.0123=",
+			wantRetain: len("SG.0123456789abcdefghijkl.0123="),
+		},
+		{
+			// The candidate cut short by the end of the input, held back from
+			// its own start rather than from the prose in front of it.
+			name:       "a candidate cut short held from its own start rather than further back",
+			src:        "SENDGRID_API_KEY=SG.0123",
+			wantRetain: 17,
 		},
 	}
 
@@ -529,24 +555,27 @@ func Test_sendGridAPIKeyChars(t *testing.T) {
 	}
 }
 
-func Test_isSendGridAPIKeyBody(t *testing.T) {
+func Test_sendGridAPIKeyBodyEnd(t *testing.T) {
 	// The counts, the separator and the alphabet together, stated over every
-	// byte rather than by example.
+	// byte rather than by example, and over a body the end of the input cut
+	// short as well as a whole one.
 	id := strings.Repeat("a", sendGridAPIKeyIDChars)
 	secret := strings.Repeat("b", sendGridAPIKeySecretChars)
 	body := id + string(sendGridAPIKeySeparator) + secret
 
-	if !isSendGridAPIKeyBody(body) {
-		t.Errorf("isSendGridAPIKeyBody(%q) = false, want a body of %d characters to be one", body, sendGridAPIKeyBodyChars)
+	if end, ok, cut := sendGridAPIKeyBodyEnd(body, 0); !ok || cut || end != len(body) {
+		t.Errorf("sendGridAPIKeyBodyEnd(%q, 0) = %d, %v, %v, want a body of %d characters to be one", body, end, ok, cut, sendGridAPIKeyBodyChars)
 	}
-	for _, s := range []string{body[:len(body)-1], body + "b"} {
-		if isSendGridAPIKeyBody(s) {
-			t.Errorf("isSendGridAPIKeyBody(%q) = true, want only %d characters to be a body", s, sendGridAPIKeyBodyChars)
-		}
+	if end, ok, cut := sendGridAPIKeyBodyEnd(body+"b", 0); !ok || cut || end != len(body) {
+		t.Errorf("sendGridAPIKeyBodyEnd(%q, 0) = %d, %v, %v, want the body to end at %d with the rest left unread", body+"b", end, ok, cut, len(body))
+	}
+	if _, ok, cut := sendGridAPIKeyBodyEnd(body[:len(body)-1], 0); ok || !cut {
+		t.Errorf("sendGridAPIKeyBodyEnd(%q, 0) = %v, %v, want a body one character short to be cut short", body[:len(body)-1], ok, cut)
 	}
 
 	// Every position of the body, byte by byte: the separator's position admits
-	// the separator alone, and every other position the alphabet alone.
+	// the separator alone, and every other position the alphabet alone, whether
+	// the body runs on past it or the end of the input comes straight after.
 	for i := range sendGridAPIKeyBodyChars {
 		for c := range 256 {
 			b := byte(c)
@@ -556,8 +585,14 @@ func Test_isSendGridAPIKeyBody(t *testing.T) {
 			if i == sendGridAPIKeyIDChars {
 				want = b == sendGridAPIKeySeparator
 			}
-			if got := isSendGridAPIKeyBody(src); got != want {
-				t.Errorf("isSendGridAPIKeyBody(%q) = %v with %q at %d, want %v", src, got, b, i, want)
+			if _, got, _ := sendGridAPIKeyBodyEnd(src, 0); got != want {
+				t.Errorf("sendGridAPIKeyBodyEnd(%q, 0) = %v with %q at %d, want %v", src, got, b, i, want)
+			}
+			if i+1 == len(body) {
+				continue
+			}
+			if _, _, cut := sendGridAPIKeyBodyEnd(src[:i+1], 0); cut != want {
+				t.Errorf("sendGridAPIKeyBodyEnd(%q, 0) reports cut short %v with %q at %d, want %v", src[:i+1], cut, b, i, want)
 			}
 		}
 	}

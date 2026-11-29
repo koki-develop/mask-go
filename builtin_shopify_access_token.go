@@ -226,16 +226,16 @@ var shopifyAccessToken = newBuiltin("shopify-access-token", &shopifyAccessTokenT
 			continue
 		}
 
-		body := start + shopifyCredentialPrefixChars
-		end := start + shopifyCredentialChars
-		if end > len(src) {
-			// The input ends inside this candidate, so the count that is the
-			// whole of what tells it from anything else written behind the
+		end, ok, cut := shopifyCredentialBodyEnd(src, start+shopifyCredentialPrefixChars)
+		if cut {
+			// The input ends inside this candidate with every character
+			// written so far one a body is written in, so the count that is
+			// the whole of what tells it from anything else written behind the
 			// prefix cannot be taken here.
 			retain = min(retain, start)
 			continue
 		}
-		if isShopifyCredentialBody(src[body:end]) {
+		if ok {
 			spans = append(spans, Span{Start: start, End: end})
 		}
 	}
@@ -328,26 +328,34 @@ func opensShopifyAccessTokenKind(s string) bool {
 	return slices.Contains(shopifyAccessTokenKinds, s[:shopifyCredentialKindChars])
 }
 
-// isShopifyCredentialBody reports whether s is everything behind the prefix of a
-// Shopify credential: exactly shopifyCredentialBodyChars characters of the
-// body's alphabet.
+// shopifyCredentialBodyEnd returns where everything behind the prefix of a
+// Shopify credential standing at i in src ends, whether it stands there at all,
+// and whether the end of the input is what answered that. That is exactly
+// shopifyCredentialBodyChars characters of the body's alphabet.
 //
 // It is named for the vendor rather than for the token because the scan in
 // builtin_shopify_app_secret_key.go reads it too, for the reason the shared
 // constants above give.
 //
-// It is handed the count as well as the characters so that the two are checked
-// in one place rather than the count left to the caller to have cut correctly.
-func isShopifyCredentialBody(s string) bool {
-	if len(s) != shopifyCredentialBodyChars {
-		return false
+// The count is kept here as well as the characters so that the two are checked
+// in one place rather than the count left to the caller to have cut correctly,
+// and so that a body the end of the input cut short is read over the same
+// alphabet as a whole one: the end of the input answers only where no
+// character written already has.
+func shopifyCredentialBodyEnd(src string, i int) (int, bool, bool) {
+	s := src[i:]
+	if len(s) > shopifyCredentialBodyChars {
+		s = s[:shopifyCredentialBodyChars]
 	}
-	for i := range len(s) {
-		if !isShopifyCredentialBodyByte(s[i]) {
-			return false
+	for j := range len(s) {
+		if !isShopifyCredentialBodyByte(s[j]) {
+			return 0, false, false
 		}
 	}
-	return true
+	if len(s) < shopifyCredentialBodyChars {
+		return 0, false, true
+	}
+	return i + shopifyCredentialBodyChars, true, false
 }
 
 // isShopifyCredentialBodyByte reports whether c is a hexadecimal digit of either
