@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/koki-develop/mask-go/compare/v0.7.0...v0.7.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* Stop holding a line back for a word that only opens like a value ([#191](https://github.com/koki-develop/mask-go/issues/191)) ([3e90963](https://github.com/koki-develop/mask-go/commit/3e909638d13badd840f6a0314b33403e647c7f8e))
+
 ## [0.7.0](https://github.com/koki-develop/mask-go/compare/v0.6.0...v0.7.0) (2026-09-17)
 
 
