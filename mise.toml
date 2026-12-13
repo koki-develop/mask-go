@@ -2,7 +2,7 @@
 betterleaks = "1.8.1"
 go = "1.26.6"
 golangci-lint = "2.15.0"
-lefthook = "2.1.11"
+lefthook = "2.3.1"
 
 [tasks.bootstrap]
 run = ["lefthook install"]
